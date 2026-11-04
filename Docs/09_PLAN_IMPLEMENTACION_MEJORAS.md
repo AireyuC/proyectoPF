@@ -192,3 +192,167 @@ Al momento de entregar el equipo reparado (o a requerimiento del cliente), se de
 | **Paso 4** | **Frontend: Cotización Diferida & Abandono Reactivo** | • En [`NewOrderPage.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/reception/pages/NewOrderPage.tsx): permitir registro con Bs. 0 (Diagnóstico pendiente).<br>• En [`RepairDetailModal.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/workshop/components/RepairDetailModal.tsx): agregar panel de cotización pendiente, botón WhatsApp con mensaje estructurado y botones de aprobación/rechazo.<br>• Mover botón de abandono a esquina discreta (<90 días) y transformar en banner gigante parpadeante púrpura (>=90 días).<br>• Añadir alerta de 90 días en tarjetas de [`WorkshopPage.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/workshop/pages/WorkshopPage.tsx). | `phone-fix-frontend/src/features/reception/pages/NewOrderPage.tsx`<br>`phone-fix-frontend/src/features/workshop/components/RepairDetailModal.tsx`<br>`phone-fix-frontend/src/features/workshop/pages/WorkshopPage.tsx` | ✅ **COMPLETADO** |
 | **Paso 5** | **Frontend: Visor y Generación de Factura PDF** | • Añadir botón "Generar Comprobante PDF" en [`RepairDetailModal.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/workshop/components/RepairDetailModal.tsx) al entregar o reparar.<br>• Conectar con la mutación `generateRepairInvoice`.<br>• Permitir previsualizar e imprimir en ventana emergente o pestaña directa del navegador. | `phone-fix-frontend/src/features/workshop/components/RepairDetailModal.tsx` | ✅ **COMPLETADO** |
 | **Paso 6** | **Compilación & Verificación** | • Ejecutar `docker compose up -d --build` y validar 0 errores de tipado TypeScript.<br>• Verificar la persistencia del archivo en MinIO mediante llamada a la API y comprobación en navegador. | Consola / Docker | ✅ **COMPLETADO** |
+
+---
+
+## 7. Módulo de Recepción Dinámica: Chips Asistentes en 2 Columnas Pares y Texto Libre
+
+### A. Diagnóstico y Necesidad
+En mostrador, los técnicos y recepcionistas necesitan rapidez para ingresar equipos sin quedar atrapados en listas rígidas ni textos con barras confusas (ej. *"Batería Agotada / Hinchada"*). Asimismo, es indispensable distinguir legalmente qué fallas vino a arreglar el cliente vs. qué desperfectos preexistentes tiene el teléfono pero el cliente decidió **no reparar** (evitando reclamos posteriores al taller).
+
+### B. Catálogo Par de Chips Asistentes (12 Fallas Comunes en 2 Columnas)
+Para garantizar una presentación visual simétrica, ordenada y elegante en la pantalla de recepción ([`NewOrderPage.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/reception/pages/NewOrderPage.tsx)), se definen exactamente **12 opciones concisas (6 pares)** organizadas en una grilla de dos columnas (`grid grid-cols-2 gap-2`):
+
+| Columna 1 | Columna 2 |
+| :--- | :--- |
+| 1. **Pantalla rota** | 2. **Táctil no responde** |
+| 3. **Problema de batería** | 4. **Puerto de carga dañado** |
+| 5. **No enciende** | 6. **Equipo mojado** |
+| 7. **Falla en cámaras** | 8. **Tapa trasera rota** |
+| 9. **Chasis golpeado** | 10. **Botones no responden** |
+| 11. **Audio o micrófono** | 12. **Sin señal o Wi-Fi** |
+
+### C. Mecánica de Entrada con Burbujas / Tags Dinámicos
+Para evitar la fragilidad de separar texto plano con comas y que escribir texto manual deseleccione casillas, se implementa un componente de **Tag Input Interactivo (Burbujas)**:
+
+1. **Visualización en Burbujas / Badges:**  
+   * Cada falla agregada se despliega como una cápsula o burbuja visual independiente (`[ Pantalla rota  × ]`, `[ Problema de batería  × ]`).
+   * Las fallas de catálogo rápido se identifican con borde y acento cian (`#00E5FF`), mientras que las fallas escritas manualmente se distinguen con acento esmeralda.
+2. **Botón de Eliminación Rápida (`×`):**  
+   * Cada burbuja cuenta con su propio botón de eliminación. Al presionarlo, la falla se borra inmediatamente de la lista.
+   * Si la burbuja pertenecía a uno de los 12 atajos rápidos, la casilla correspondiente de la grilla se desmarca automáticamente.
+3. **Ingreso Manual sin Conflictos:**  
+   * Incluye un campo de entrada integrado con botón `+ Añadir`.
+   * El recepcionista puede tipear cualquier falla atípica (*ej: "no vibra", "flash quemado"*) y presionar **Enter** o hacer clic en **Añadir**. El término se convierte al instante en su propia burbuja independiente.
+   * **Fin del problema de las comas:** Ya no es obligatorio escribir comas a mano ni existe riesgo de desmarcar opciones previas al escribir palabras nuevas.
+4. **Campo de Observaciones Extra:**  
+   * Un área de texto libre opcional para notas largas (*ej: "cliente indica que se cayó hace dos días, trae chip puesto"*).
+5. **Persistencia Flexible en PostgreSQL:**  
+   * En el envío de la orden, el arreglo de burbujas se consolida ordenadamente en `Device.physicalCondition` y se concatena para `RepairOrder.issueDescription`, garantizando total compatibilidad y flexibilidad en la base de datos.
+
+### D. Separación Operativa: Trabajo a Reparar vs. Daños Preexistentes
+* **Trabajo Autorizado:** Lo que el cliente solicita explícitamente y autoriza pagar (ej: *Cambio de pantalla y batería*).
+* **Daños Aceptados No Sujetos a Reparación:** Desperfectos preexistentes reconocidos por el cliente (ej: *Tapa trasera trizada, botón de encendido duro*). Quedan impresos en el ticket deslindando de responsabilidad al taller.
+
+---
+
+## 8. Módulo de Checklist de Salida (Control de Calidad QA Pre-Entrega)
+
+### A. Diagnóstico y Necesidad
+En el flujo actual, cuando el técnico termina de armar el equipo puede marcarlo como "Reparado" sin verificar si la soldadura afectó el micrófono o si la cámara quedó desconectada. Para profesionalizar el servicio y evitar garantías evitables, se implementa una pantalla intermedia de **Control de Calidad Técnico (QA)** antes de pasar a la fase de retiro.
+
+### B. Flujo Operativo y Modal de Verificación Pre-Entrega
+Antes de cambiar el estado de la orden a **"Listo para Retiro" (`REPARADO_ESPERA`)**, se despliega el modal interactivo de QA en [`RepairDetailModal.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/workshop/components/RepairDetailModal.tsx):
+
+```text
+┌────────────────────────────────────────────────────────────────────────┐
+│ 🛡️ CONTROL DE CALIDAD Y PRUEBA DE SALIDA (Ticket #TKT-042)             │
+├────────────────────────────────────────────────────────────────────────┤
+│ Dispositivo: Samsung Galaxy A54   •   Técnico Asignado: Carlos M.      │
+│ Trabajo Realizado: Cambio de pantalla y puerto de carga                │
+│ Daños Preexistentes Aceptados: Tapa trasera con fisuras                │
+├────────────────────────────────────────────────────────────────────────┤
+│ 1. VALIDACIÓN DE LA PIEZA REPARADA:                                   │
+│   [✓] Pantalla / Táctil probado al 100% (sin zonas muertas)            │
+│   [✓] Carga probada (detecta cargador y corriente de carga estable)    │
+├────────────────────────────────────────────────────────────────────────┤
+│ 2. PRUEBA DE PERIFÉRICOS ESENCIALES (Checklist Rápido):                │
+│   [✓] Micrófono y Parlante (Llamada o grabación de voz OK)             │
+│   [✓] Cámaras Frontal y Trasera funcionando                            │
+│   [✓] Conectividad (Wi-Fi y Red celular con señal)                     │
+│   [✓] Sensores de llamada / proximidad operativos                      │
+├────────────────────────────────────────────────────────────────────────┤
+│ [ Volver a Mesa de Trabajo ]         [ Confirmar QA y Marcar Listo ✅ ]│
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+### C. Persistencia en Backend
+* Campo `qa_checklist` (JSONField) en `RepairOrder` para registrar el estado de las pruebas funcionales, fecha de aprobación y técnico responsable.
+
+---
+
+## 9. Cronograma de Implementación Inmediata (Fase 4.2)
+
+| Paso | Tarea Técnica Concreta | Archivos Principales | Estado |
+| :---: | :--- | :--- | :---: |
+| **Paso 7** | **Frontend: 12 Chips Asistentes en 2 Columnas Pares** | • Actualizar [`NewOrderPage.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/reception/pages/NewOrderPage.tsx) con la grilla de 2 columnas (`grid-cols-2`).<br>• Implementar sincronización bidireccional reactiva entre chips y textarea con comas.<br>• Separar visualmente trabajo autorizado vs daños preexistentes. | `phone-fix-frontend/src/features/reception/pages/NewOrderPage.tsx` | ⏳ **PENDIENTE** |
+| **Paso 8** | **Frontend & Backend: Modal de Checklist QA de Salida** | • Añadir campo `qa_checklist` en modelo [`RepairOrder`](file:///d:/proyectoPF/phone-fix-backend/workshop/models.py).<br>• Diseñar modal de Control de Calidad en [`RepairDetailModal.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/workshop/components/RepairDetailModal.tsx) antes de pasar a "Listo para Retiro".<br>• Comparar en pantalla las fallas de entrada vs pruebas de salida. | `phone-fix-backend/workshop/models.py`<br>`phone-fix-frontend/src/features/workshop/components/RepairDetailModal.tsx` | ⏳ **PENDIENTE** |
+
+---
+
+## 7. Módulo de Recepción Dinámica: Chips Asistentes en 2 Columnas Pares y Texto Libre
+
+### A. Diagnóstico y Necesidad
+En mostrador, los técnicos y recepcionistas necesitan rapidez para ingresar equipos sin quedar atrapados en listas rígidas ni textos con barras confusas (ej. *"Batería Agotada / Hinchada"*). Asimismo, es indispensable distinguir legalmente qué fallas vino a arreglar el cliente vs. qué desperfectos preexistentes tiene el teléfono pero el cliente decidió **no reparar** (evitando reclamos posteriores al taller).
+
+### B. Catálogo Par de Chips Asistentes (12 Fallas Comunes en 2 Columnas)
+Para garantizar una presentación visual simétrica, ordenada y elegante en la pantalla de recepción ([`NewOrderPage.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/reception/pages/NewOrderPage.tsx)), se definen exactamente **12 opciones concisas (6 pares)** organizadas en una grilla de dos columnas (`grid grid-cols-2 gap-2`):
+
+| Columna 1 | Columna 2 |
+| :--- | :--- |
+| 1. **Pantalla rota** | 2. **Táctil no responde** |
+| 3. **Problema de batería** | 4. **Puerto de carga dañado** |
+| 5. **No enciende** | 6. **Equipo mojado** |
+| 7. **Falla en cámaras** | 8. **Tapa trasera rota** |
+| 9. **Chasis golpeado** | 10. **Botones no responden** |
+| 11. **Audio o micrófono** | 12. **Sin señal o Wi-Fi** |
+
+### C. Mecánica de Entrada y Concatenación Reactiva
+1. **Los chips no son la fuente de verdad en base de datos:** Funcionan como un asistente ágil para el campo multilínea (`textarea`).
+2. **Al hacer clic en un Chip (Marcar):**  
+   * Si la caja de texto está vacía: inserta el texto directo (ej: `"Pantalla rota"`).  
+   * Si ya tiene contenido: agrega una coma y el nuevo término (ej: `"Pantalla rota, Problema de batería"`).
+3. **Al desmarcar un Chip:**  
+   * Remueve limpiamente el término de la caja de texto sin afectar los demás elementos ni dejar comas dobles.
+4. **Libertad de Edición Directa:**  
+   * El recepcionista puede posicionar el cursor y escribir a mano detalles específicos o fallas atípicas (ej: *"pantalla parpadea en verde tras golpe suave"*).
+5. **Persistencia Flexible en PostgreSQL:**  
+   * Se guarda el contenido textual final de la caja en `RepairOrder.issue_description` (o `Device.physical_condition`), otorgando total libertad operativa sin restricciones de esquemas rígidos.
+
+### D. Separación Operativa: Trabajo a Reparar vs. Daños Preexistentes
+* **Trabajo Autorizado:** Lo que el cliente solicita explícitamente y autoriza pagar (ej: *Cambio de pantalla y batería*).
+* **Daños Aceptados No Sujetos a Reparación:** Desperfectos preexistentes reconocidos por el cliente (ej: *Tapa trasera trizada, botón de encendido duro*). Quedan impresos en el ticket deslindando de responsabilidad al taller.
+
+---
+
+## 8. Módulo de Checklist de Salida (Control de Calidad QA Pre-Entrega)
+
+### A. Diagnóstico y Necesidad
+En el flujo actual, cuando el técnico termina de armar el equipo puede marcarlo como "Reparado" sin verificar si la soldadura afectó el micrófono o si la cámara quedó desconectada. Para profesionalizar el servicio y evitar garantías evitables, se implementa una pantalla intermedia de **Control de Calidad Técnico (QA)** antes de pasar a la fase de retiro.
+
+### B. Flujo Operativo y Modal de Verificación Pre-Entrega
+Antes de cambiar el estado de la orden a **"Listo para Retiro" (`REPARADO_ESPERA`)**, se despliega el modal interactivo de QA en [`RepairDetailModal.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/workshop/components/RepairDetailModal.tsx):
+
+```text
+┌────────────────────────────────────────────────────────────────────────┐
+│ 🛡️ CONTROL DE CALIDAD Y PRUEBA DE SALIDA (Ticket #TKT-042)             │
+├────────────────────────────────────────────────────────────────────────┤
+│ Dispositivo: Samsung Galaxy A54   •   Técnico Asignado: Carlos M.      │
+│ Trabajo Realizado: Cambio de pantalla y puerto de carga                │
+│ Daños Preexistentes Aceptados: Tapa trasera con fisuras                │
+├────────────────────────────────────────────────────────────────────────┤
+│ 1. VALIDACIÓN DE LA PIEZA REPARADA:                                   │
+│   [✓] Pantalla / Táctil probado al 100% (sin zonas muertas)            │
+│   [✓] Carga probada (detecta cargador y corriente de carga estable)    │
+├────────────────────────────────────────────────────────────────────────┤
+│ 2. PRUEBA DE PERIFÉRICOS ESENCIALES (Checklist Rápido):                │
+│   [✓] Micrófono y Parlante (Llamada o grabación de voz OK)             │
+│   [✓] Cámaras Frontal y Trasera funcionando                            │
+│   [✓] Conectividad (Wi-Fi y Red celular con señal)                     │
+│   [✓] Sensores de llamada / proximidad operativos                      │
+├────────────────────────────────────────────────────────────────────────┤
+│ [ Volver a Mesa de Trabajo ]         [ Confirmar QA y Marcar Listo ✅ ]│
+└────────────────────────────────────────────────────────────────────────┘
+```
+
+### C. Persistencia en Backend
+* Campo `qa_checklist` (JSONField) en `RepairOrder` para registrar el estado de las pruebas funcionales, fecha de aprobación y técnico responsable.
+
+---
+
+## 9. Cronograma de Implementación Inmediata (Fase 4.2)
+
+| Paso | Tarea Técnica Concreta | Archivos Principales | Estado |
+| :---: | :--- | :--- | :---: |
+| **Paso 7** | **Frontend: 12 Chips Asistentes en 2 Columnas Pares** | • Actualizar [`NewOrderPage.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/reception/pages/NewOrderPage.tsx) con la grilla de 2 columnas (`grid-cols-2`).<br>• Implementar sincronización bidireccional reactiva entre chips y textarea con comas.<br>• Separar visualmente trabajo autorizado vs daños preexistentes. | `phone-fix-frontend/src/features/reception/pages/NewOrderPage.tsx` | ⏳ **PENDIENTE** |
+| **Paso 8** | **Frontend & Backend: Modal de Checklist QA de Salida** | • Añadir campo `qa_checklist` en modelo [`RepairOrder`](file:///d:/proyectoPF/phone-fix-backend/workshop/models.py).<br>• Diseñar modal de Control de Calidad en [`RepairDetailModal.tsx`](file:///d:/proyectoPF/phone-fix-frontend/src/features/workshop/components/RepairDetailModal.tsx) antes de pasar a "Listo para Retiro".<br>• Comparar en pantalla las fallas de entrada vs pruebas de salida. | `phone-fix-backend/workshop/models.py`<br>`phone-fix-frontend/src/features/workshop/components/RepairDetailModal.tsx` | ⏳ **PENDIENTE** |

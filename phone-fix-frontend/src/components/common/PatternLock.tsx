@@ -130,59 +130,115 @@ export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240 }
           onPointerCancel={handlePointerUp}
         >
           <defs>
-            {/* Filtro de Resplandor Neón Cyan */}
-            <filter id="neon-glow" x="-20%" y="-20%" width="140%" height="140%">
+            {/* Filtros Neón con userSpaceOnUse para no fallar en líneas rectas (ancho o alto = 0) */}
+            <filter id="neon-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="240" height="240">
               <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#00E5FF" floodOpacity="0.8" />
             </filter>
-            <filter id="dot-glow" x="-50%" y="-50%" width="200%" height="200%">
+            <filter id="glow-start" filterUnits="userSpaceOnUse" x="0" y="0" width="240" height="240">
+              <feDropShadow dx="0" dy="0" stdDeviation="4" floodColor="#10B981" floodOpacity="0.9" />
+            </filter>
+            <filter id="glow-end" filterUnits="userSpaceOnUse" x="0" y="0" width="240" height="240">
+              <feDropShadow dx="0" dy="0" stdDeviation="4" floodColor="#F59E0B" floodOpacity="0.9" />
+            </filter>
+            <filter id="dot-glow" filterUnits="userSpaceOnUse" x="0" y="0" width="240" height="240">
               <feDropShadow dx="0" dy="0" stdDeviation="4" floodColor="#00E5FF" floodOpacity="0.9" />
             </filter>
           </defs>
 
-          {/* 1. LÍNEAS FIJAS ENTRE PUNTOS CONECTADOS (El Hilo Principal) */}
+          {/* 1. LÍNEAS FIJAS ENTRE PUNTOS CONECTADOS (Base sólida + Resplandor Neón) */}
           {selected.map((dotId, index) => {
             if (index === 0) return null;
             const prevDot = DOTS.find(d => d.id === selected[index - 1])!;
             const currDot = DOTS.find(d => d.id === dotId)!;
             return (
-              <line
-                key={`line-${index}`}
-                x1={prevDot.x}
-                y1={prevDot.y}
-                x2={currDot.x}
-                y2={currDot.y}
-                stroke="#00E5FF"
-                strokeWidth="4"
-                strokeLinecap="round"
-                filter="url(#neon-glow)"
-              />
+              <g key={`connection-${index}`}>
+                {/* Línea base que siempre renderiza sin importar dimensiones */}
+                <line
+                  x1={prevDot.x}
+                  y1={prevDot.y}
+                  x2={currDot.x}
+                  y2={currDot.y}
+                  stroke="#00E5FF"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                />
+                {/* Línea con resplandor neón */}
+                <line
+                  x1={prevDot.x}
+                  y1={prevDot.y}
+                  x2={currDot.x}
+                  y2={currDot.y}
+                  stroke="#00E5FF"
+                  strokeWidth="4"
+                  strokeLinecap="round"
+                  filter="url(#neon-glow)"
+                  opacity="0.85"
+                />
+              </g>
             );
           })}
 
           {/* 2. LÍNEA ELÁSTICA EN VIVO QUE SIGUE EL DEDO / CURSOR (El Hilo Flotante) */}
           {isDrawing && pointer && lastDot && (
-            <line
-              x1={lastDot.x}
-              y1={lastDot.y}
-              x2={pointer.x}
-              y2={pointer.y}
-              stroke="#00E5FF"
-              strokeWidth="3.5"
-              strokeDasharray="4 3"
-              strokeLinecap="round"
-              opacity="0.85"
-              filter="url(#neon-glow)"
-            />
+            <g>
+              <line
+                x1={lastDot.x}
+                y1={lastDot.y}
+                x2={pointer.x}
+                y2={pointer.y}
+                stroke="#00E5FF"
+                strokeWidth="3.5"
+                strokeDasharray="4 3"
+                strokeLinecap="round"
+              />
+              <line
+                x1={lastDot.x}
+                y1={lastDot.y}
+                x2={pointer.x}
+                y2={pointer.y}
+                stroke="#00E5FF"
+                strokeWidth="3.5"
+                strokeDasharray="4 3"
+                strokeLinecap="round"
+                opacity="0.85"
+                filter="url(#neon-glow)"
+              />
+            </g>
           )}
 
-          {/* 3. LOS 9 PUNTOS TÁCTILES */}
+          {/* 3. LOS 9 PUNTOS TÁCTILES (Con distinción Inicio=Verde, Fin=Naranja, Intermedio=Cyan) */}
           {DOTS.map((dot) => {
             const isConnected = selected.includes(dot.id);
+            const isStart = selected.length > 0 && selected[0] === dot.id;
+            const isEnd = selected.length > 1 && selected[selected.length - 1] === dot.id;
+            const isIntermediate = isConnected && !isStart && !isEnd;
             const isHead = lastDot?.id === dot.id;
+
+            // Determinar color de tema según posición en el patrón
+            let dotColor = '#1E293B';
+            let strokeColor = '#334155';
+            let haloFilter = 'url(#dot-glow)';
+            let haloColor = '#00E5FF';
+
+            if (isStart) {
+              dotColor = '#10B981';
+              strokeColor = '#A7F3D0';
+              haloColor = '#10B981';
+              haloFilter = 'url(#glow-start)';
+            } else if (isEnd) {
+              dotColor = '#F59E0B';
+              strokeColor = '#FDE68A';
+              haloColor = '#F59E0B';
+              haloFilter = 'url(#glow-end)';
+            } else if (isIntermediate) {
+              dotColor = '#00E5FF';
+              strokeColor = '#FFFFFF';
+              haloColor = '#00E5FF';
+              haloFilter = 'url(#dot-glow)';
+            }
 
             return (
               <g key={dot.id} className="transition-transform duration-100">
-                
                 {/* Halo exterior al activarse */}
                 {isConnected && (
                   <circle
@@ -190,10 +246,10 @@ export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240 }
                     cy={dot.y}
                     r={isHead ? "18" : "15"}
                     fill="none"
-                    stroke="#00E5FF"
-                    strokeWidth="2"
-                    strokeOpacity={isHead ? "0.9" : "0.5"}
-                    filter="url(#dot-glow)"
+                    stroke={haloColor}
+                    strokeWidth="2.5"
+                    strokeOpacity={isHead ? "0.95" : "0.7"}
+                    filter={haloFilter}
                   />
                 )}
 
@@ -201,9 +257,9 @@ export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240 }
                 <circle
                   cx={dot.x}
                   cy={dot.y}
-                  r={isConnected ? "8" : "7"}
-                  fill={isConnected ? "#00E5FF" : "#1E293B"}
-                  stroke={isConnected ? "#FFFFFF" : "#334155"}
+                  r={isConnected ? "8" : "6.5"}
+                  fill={dotColor}
+                  stroke={strokeColor}
                   strokeWidth={isConnected ? "2" : "1.5"}
                   className="transition-colors duration-150"
                 />
@@ -213,8 +269,8 @@ export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240 }
                   <circle
                     cx={dot.x}
                     cy={dot.y}
-                    r="3.5"
-                    fill="#080B11"
+                    r="3"
+                    fill={isStart ? "#064E3B" : isEnd ? "#78350F" : "#080B11"}
                   />
                 )}
               </g>
@@ -223,19 +279,61 @@ export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240 }
         </svg>
       </div>
 
-      {/* Controles y Secuencia */}
-      <div className="flex items-center gap-3 text-xs">
-        <button
-          type="button"
-          onClick={handleReset}
-          className="text-[#64748B] hover:text-[#00E5FF] transition-colors cursor-pointer font-medium"
-        >
-          Borrar Patrón
-        </button>
-        <span className="text-[#334155]">•</span>
-        <span className="text-[#00E5FF] font-mono tracking-wider font-semibold">
-          {selected.length > 0 ? selected.join(' → ') : 'Dibuja uniendo los puntos'}
-        </span>
+      {/* Controles, Indicadores de Color y Secuencia */}
+      <div className="flex flex-col items-center gap-2 w-full max-w-[260px]">
+        <div className="flex items-center justify-between w-full px-1 text-xs">
+          <button
+            type="button"
+            onClick={handleReset}
+            className="text-[#64748B] hover:text-[#00E5FF] transition-colors cursor-pointer font-medium hover:underline text-[11px]"
+          >
+            Borrar Patrón
+          </button>
+          
+          {selected.length > 0 && (
+            <div className="flex items-center gap-2 text-[10px] font-semibold">
+              <span className="flex items-center gap-1 text-emerald-400">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                Inicio
+              </span>
+              {selected.length > 1 && (
+                <span className="flex items-center gap-1 text-amber-400">
+                  <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+                  Fin
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Caja de Secuencia Numérica */}
+        <div className="p-2 bg-[#131926] border border-[#1E293B] rounded-xl w-full text-center min-h-[36px] flex items-center justify-center">
+          {selected.length === 0 ? (
+            <span className="text-[#64748B] text-xs font-mono">Dibuja uniendo los puntos</span>
+          ) : (
+            <div className="flex items-center justify-center gap-1.5 flex-wrap text-xs font-mono">
+              <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-bold text-[11px]">
+                Inicio: {selected[0]}
+              </span>
+              {selected.length > 2 && selected.slice(1, -1).map((dotId, i) => (
+                <React.Fragment key={i}>
+                  <span className="text-[#64748B]">→</span>
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/30 font-bold text-[11px]">
+                    {dotId}
+                  </span>
+                </React.Fragment>
+              ))}
+              {selected.length > 1 && (
+                <>
+                  <span className="text-[#64748B]">→</span>
+                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-400 border border-amber-500/40 font-bold text-[11px]">
+                    Fin: {selected[selected.length - 1]}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
     </div>

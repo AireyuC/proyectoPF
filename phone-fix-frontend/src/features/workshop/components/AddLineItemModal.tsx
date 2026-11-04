@@ -50,7 +50,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
       setErrorMsg('');
     },
     onError: (err: any) => {
-      setErrorMsg(err.message || 'Error al imputar pieza.');
+      setErrorMsg(err.message || 'Error al agregar el repuesto.');
     }
   });
 
@@ -104,7 +104,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
           <div className="flex items-center gap-2">
             <span className="w-2 h-4 bg-[#00E5FF] rounded-full" />
             <h3 className="text-sm font-bold text-white tracking-wide">
-              Imputar Repuesto / Mano de Obra
+              Agregar Repuesto / Pieza a la Orden
             </h3>
           </div>
           <button 
@@ -289,7 +289,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
               ) : (
                 <Plus size={16} />
               )}
-              Imputar a la Orden de Servicio
+              Agregar a la Orden de Servicio
             </button>
           </div>
 

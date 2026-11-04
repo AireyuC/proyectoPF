@@ -18,9 +18,10 @@ El proyecto ha sido **completamente reactivado, implementado y conectado de extr
 | [**06. Guía de Ejecución y Despliegue**](./06_GUIA_DE_EJECUCION_Y_DESPLIEGUE.md) | Instrucciones para levantar el proyecto con Docker Compose en local o VPS (`docker compose up -d --build`). | ✅ Actualizado |
 | [**07. Estructura de Permisos (RBAC)**](./07_ESTRUCTURA_PERMISOS_RBAC.md) | Modelo dinámico de roles y permisos RBAC implementado en Django, Strawberry GraphQL y React 19. | ✅ Implementado |
 | [**08. Diseño Frontend y UI/UX**](./08_DISENO_FRONTEND_Y_UI_UX.md) | Sistema de diseño oficial Cyber-Clean (Negro `#080B11`, Cian `#00E5FF`, Esmeralda, Ámbar), pantallas completas y responsividad. | ✅ Implementado |
-| [**09. Plan de Implementación de Mejoras**](./09_PLAN_IMPLEMENTACION_MEJORAS.md) | Mejoras críticas: Proveedores/Casetas, cotización diferida, comprobantes MinIO PDF y auditoría de abandono. | ✅ Completado |
+| [**09. Plan de Implementación de Mejoras**](./09_PLAN_IMPLEMENTACION_MEJORAS.md) | Proveedores/Casetas, cotización diferida, comprobantes MinIO PDF, abandono, chips asistentes de recepción en 2 columnas y Checklist QA de salida. | ✅ En Expansión |
 | [**10. Flujo Integral de Taller y Libro Contable**](./10_PLAN_FLUJO_TALLER_Y_LIBRO_CONTABLE.md) | Especificación de las 4 fases de taller, techo presupuestario (Budget Cap), clientes recurrentes y libro contable bicanal. | ✅ Completado |
 | [**11. Guía Visual del Usuario: Libro Contable**](./11_GUIA_USUARIO_LIBRO_CONTABLE.md) | Manual interactivo para el usuario explicando cada tarjeta KPI, filtro, badge de operación y columna del Libro Contable General. | ✅ Documentado |
+| [**Anexo: Propuestas y Roadmap Futuro**](./EXTRA_PROPUESTAS_Y_ROADMAP_FUTURO.md) | Banco de ideas estratégicas y backlog prioritario (Búsqueda modular, fotos 6 lados QR estilo AirTM, bloqueo por caja cerrada y libro contable por trabajos). | 💡 Propuestas & Backlog |
 
 ---
 

@@ -103,28 +103,35 @@ A continuación se detalla cómo se ordenarán y adaptarán visualmente los comp
 Organización visual en **Grid Responsivo Adaptable** (3 columnas en pantallas grandes $\ge$ 1280px; 2 columnas en medianas $\ge$ 1024px; 1 columna en tablets/móviles):
 
 ```text
-┌────────────────────────────────────────────────────────────────────────┐
-│ Encabezado: "Nueva Recepción de Equipo"       Badge: "Ticket #29"     │
-├───────────────────────┬───────────────────────┬────────────────────────┤
-│ COLUMNA 1: CLIENTE    │ COLUMNA 2: EQUIPO     │ COLUMNA 3: COTIZACIÓN │
-│ • Nombre Completo     │ • Marca (Selector)    │ • Presupuesto (Bs.)    │
-│ • Celular (WhatsApp)  │ • Modelo (Input)      │ • Pago a cuenta / Seña │
-│ • Teléfono Referencia │ • Color               │ • Tipo: Efectivo / QR  │
-│ • C.I. / NIT          │ • IMEI (Opcional)     │ • Saldo Pendiente      │
-│                       │ • Patrón Táctil o PIN │ • Fecha de Entrega     │
-├───────────────────────┴───────────────────────┴────────────────────────┤
-│ DIAGNÓSTICO Y EVIDENCIA FÍSICA (Ancho Completo):                       │
-│ • Falla reportada por el cliente (Textarea amplio)                     │
-│ • Checklist de condición física: [Pantalla Rota] [Mojado] [No enciende]│
-│ • Subida de Fotos a MinIO: Zona de arrastre (Dropzone) o cámara        │
-├────────────────────────────────────────────────────────────────────────┤
-│ ACCIÓN INFERIOR: Botón Grande "Registrar e Imprimir Ticket" (Cyan Glow)│
-└────────────────────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────────────────────┐
+│ Encabezado: "Nueva Recepción de Equipo"                      Garantía: "3 Semanas"     │
+├────────────────────────┬───────────────────────────────────────┬───────────────────────┤
+│ COLUMNA 1: CLIENTE     │ COLUMNA 2: DIAGNÓSTICO                │ COLUMNA 3:            │
+│ & DISPOSITIVO          │ & FALLAS DETECTADAS                   │ COTIZACIÓN            │
+├────────────────────────┼───────────────────────────────────────┼───────────────────────┤
+│ [1. DATOS DEL CLIENTE] │ [1. TRABAJO SOLICITADO]               │ • Modalidad:          │
+│ • Nombre Completo      │ • Input servicio principal autorizado │   [Acordada]          │
+│ • Celular (WhatsApp)   │ • Atajos rápidos de reparación        │   [Pendiente Bs. 0]   │
+│ • C.I. / NIT           │   (Pantalla, Batería, Pin, etc.)      │ • Presupuesto Total   │
+│ • Teléfono Referencia  ├───────────────────────────────────────┤   (Auto-clearing 0)   │
+├────────────────────────┤ [2. ESTADO FÍSICO AL INGRESAR]        │ • Switch Anticipo:    │
+│ [2. DISPOSITIVO]       │ • Caja interactiva de burbujas (Tags) │   [ON/OFF Condicional]│
+│ • Marca y Modelo       │ • 12 Atajos de Daños (2 Col. Pares)   │ • Anticipo Efectivo   │
+│ • Color e IMEI         │ • Observaciones extra de entrada      │ • Anticipo por QR     │
+│ • PIN / Patrón 9 Pts   │   (Protección del taller)             │ • Saldo Pendiente     │
+│   (Inicio 🟢 / Fin 🎯)  │                                       │ • Fecha (min: Hoy)    │
+│                        │                                       │ • Turno (🌅/☀️/🌙)    │
+│                        │                                       │ • Hora Estimada       │
+├────────────────────────┴───────────────────────────────────────┴───────────────────────┤
+│ ACCIÓN INFERIOR: Botón Grande "Emitir Orden & Imprimir Ticket" (Cyan Glow)            │
+└────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
 * **Detalles Clave:**
-  * El componente `PatternLock` (patrón de 9 puntos) se ajusta a un contenedor responsivo que no desborda la columna del equipo.
-  * La zona de evidencia física permite tomar fotos directamente desde la cámara del celular/tablet o adjuntar archivos hacia **MinIO**.
+  * **PatternLock Mejorado:** Resuelve el renderizado de líneas ortogonales (horizontales y verticales) usando `filterUnits="userSpaceOnUse"`, y diferencia cromáticamente el punto de Inicio (Verde Esmeralda `#10B981`) y Fin (Naranja/Ámbar `#F59E0B`), reflejando la secuencia paso a paso con badges de color.
+  * **División Clara de Diagnóstico:** Separa de forma explícita lo que el cliente autoriza a reparar frente a las fallas o golpes preexistentes con las que ingresa el dispositivo para salvaguarda legal del taller.
+  * **Cotización y Anticipo Dinámico:** Eliminación del término "seña" en favor de "Anticipo", con switch toggle que oculta los campos si el cliente no deja dinero inicial. Los campos numéricos limpian el cero predeterminado al hacer clic para evitar entradas como `0100 Bs`.
+  * **Programación de Entrega Inteligente:** Bloqueo de fechas pasadas en el calendario, integración de turnos (Mañana: 09:00-12:30, Tarde: 14:30-18:30, Noche: 19:00-21:30) y selector de hora específica.
 
 ---
 

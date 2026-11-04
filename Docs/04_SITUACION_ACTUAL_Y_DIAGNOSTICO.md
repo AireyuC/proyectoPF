@@ -101,3 +101,5 @@ graph TD
    * ✅ **RESUELTO:** Separación estricta entre `technician_notes` y `authorized_work`, más barra de auditoría de presupuesto máximo aprobado.
 6. **Descuadre de Caja Chica por Pagos QR:**
    * ✅ **RESUELTO:** Discriminación obligatoria del canal de egreso (`EFECTIVO` vs `QR`) en repuestos y devoluciones de seña.
+7. **Acceso Móvil Multi-dispositivo en Red Local:**
+   * ✅ **RESUELTO:** Detección dinámica de host en `src/lib/apolloClient.ts` (reemplaza automáticamente `localhost` por la IP local del servidor al abrir desde teléfonos/tablets en la misma red Wi-Fi) y apertura de orígenes CORS en modo desarrollo.
