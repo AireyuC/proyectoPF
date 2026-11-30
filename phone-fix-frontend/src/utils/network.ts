@@ -10,6 +10,19 @@ export function normalizeMediaUrl(url?: string | null): string {
   if (!url) return '';
   if (typeof window === 'undefined') return url;
 
+  // En producción bajo HTTPS (dominio real), si la URL apunta a localhost o al puerto 9000,
+  // la redirigimos a través del proxy de Caddy en el mismo origen HTTPS
+  if (window.location.protocol === 'https:' && url.startsWith('http')) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.port === '9000') {
+        return `${window.location.origin}${parsed.pathname}${parsed.search}`;
+      }
+    } catch {
+      // Ignorar error de parseo
+    }
+  }
+
   const currentHost = window.location.hostname;
   if (currentHost && currentHost !== 'localhost' && currentHost !== '127.0.0.1') {
     return url

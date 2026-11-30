@@ -1,0 +1,32 @@
+{
+    admin off
+}
+
+{$DOMAIN:localhost} {
+    encode gzip zstd
+
+    # Backend GraphQL API
+    handle /graphql* {
+        reverse_proxy backend_pfix:8000
+    }
+
+    # Panel de administración Django
+    handle /admin* {
+        reverse_proxy backend_pfix:8000
+    }
+
+    # Archivos estáticos Django
+    handle /static* {
+        reverse_proxy backend_pfix:8000
+    }
+
+    # MinIO Media (Bucket de fotos phonefix-media)
+    handle /phonefix-media* {
+        reverse_proxy minio_pfix:9000
+    }
+
+    # Frontend React SPA
+    handle {
+        reverse_proxy frontend_pfix:5173
+    }
+}

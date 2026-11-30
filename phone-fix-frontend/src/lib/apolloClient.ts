@@ -4,11 +4,15 @@ import { setContext } from '@apollo/client/link/context';
 // URL del backend GraphQL obtenida dinámicamente de las variables de entorno
 // Si se accede desde un dispositivo móvil en la misma red Wi-Fi, resuelve dinámicamente la IP del host
 const getApiUri = () => {
-  const envUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/graphql/';
   if (typeof window !== 'undefined') {
+    // En producción bajo HTTPS (dominio DuckDNS o dominio propio), apunta al origen seguro
+    if (window.location.protocol === 'https:') {
+      return `${window.location.origin}/graphql/`;
+    }
     const currentHost = window.location.hostname;
     if (currentHost && currentHost !== 'localhost' && currentHost !== '127.0.0.1') {
       try {
+        const envUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000/graphql/';
         const parsed = new URL(envUrl);
         if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
           parsed.hostname = currentHost;
@@ -19,7 +23,7 @@ const getApiUri = () => {
       }
     }
   }
-  return envUrl;
+  return import.meta.env.VITE_API_URL || 'http://localhost:8000/graphql/';
 };
 
 const httpLink = createHttpLink({

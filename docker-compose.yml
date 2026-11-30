@@ -1,6 +1,7 @@
 services:
   db_pfix:
     image: postgres:15-alpine
+    container_name: phonefix_db
     volumes:
       - postgres_data:/var/lib/postgresql/data
     environment:
@@ -8,11 +9,12 @@ services:
       - POSTGRES_USER=${DB_USER:-postgres}
       - POSTGRES_PASSWORD=${DB_PASSWORD:-postgres}
     ports:
-      - "${DB_PORT:-5432}:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     restart: always
 
   minio_pfix:
     image: quay.io/minio/minio:latest
+    container_name: phonefix_minio
     command: server /data --console-address ":9001"
     environment:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER:-admin}
@@ -20,12 +22,13 @@ services:
     volumes:
       - minio_data:/data
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     restart: always
 
   backend_pfix:
     build: ./phone-fix-backend
+    container_name: phonefix_backend
     command: >
       sh -c "python manage.py makemigrations &&
              python manage.py migrate &&
@@ -33,7 +36,7 @@ services:
     volumes:
       - ./phone-fix-backend:/app
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     env_file:
       - .env
     depends_on:
@@ -43,17 +46,38 @@ services:
 
   frontend_pfix:
     build: ./phone-fix-frontend
+    container_name: phonefix_frontend
     volumes:
       - ./phone-fix-frontend:/app
       - /app/node_modules
     ports:
-      - "5173:5173"
+      - "127.0.0.1:5173:5173"
     env_file:
       - .env
     depends_on:
       - backend_pfix
     restart: always
 
+  caddy_pfix:
+    image: caddy:2-alpine
+    container_name: phonefix_caddy
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      - DOMAIN=${DOMAIN:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - frontend_pfix
+      - backend_pfix
+      - minio_pfix
+
 volumes:
   postgres_data:
   minio_data:
+  caddy_data:
+  caddy_config:
