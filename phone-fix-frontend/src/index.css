@@ -78,3 +78,18 @@ body {
   border-color: #00E5FF;
   box-shadow: 0 0 10px rgba(0, 229, 255, 0.2);
 }
+
+/* Evitar auto-zoom forzado en dispositivos móviles (iOS Safari / Android) al tocar inputs */
+/* Se mantiene el pellizco manual con dos dedos activo */
+@media screen and (max-width: 768px) {
+  input[type="text"],
+  input[type="number"],
+  input[type="password"],
+  input[type="email"],
+  input[type="tel"],
+  input[type="search"],
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

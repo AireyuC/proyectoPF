@@ -24,6 +24,7 @@ import {
   EyeOff,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   Check
 } from 'lucide-react';
 import { PatternLock } from '../../../components/common/PatternLock';
@@ -163,17 +164,24 @@ const DEFAULT_PRESETS = [
 ];
 
 const COMMON_REPAIRS = [
-  'Cambio de Pantalla Completa',
+  'Cambio de Pantalla',
   'Cambio de Batería',
-  'Cambio de Pin / Puerto de Carga',
-  'Mantenimiento / Limpieza',
-  'Revisión (No Enciende / Apagado)',
-  'Cambio de Tapa Trasera / Chasis',
-  'Reparación de Micrófono o Altavoz',
-  'Falla en Cámaras',
-  'Cambio de Cristal / Glass',
-  'Reparación de Placa / Cortocircuito'
+  'Pin de Carga',
+  'Tapa Trasera',
+  'Cambio de Glass',
+  'Módulo Cámaras',
+  'Altavoz / Parlante',
+  'Micrófono',
+  'Botones Power / Vol',
+  'Señal / Antena',
+  'Limpieza / Manto.',
+  'Placa / No Enciende'
 ];
+
+// Función para transformar automáticamente a mayúscula la primera letra de cada palabra
+const toTitleCase = (val: string): string => {
+  return val.replace(/(?:^|\s)\S/g, char => char.toUpperCase());
+};
 
 const COMMON_CONDITIONS = [
   'Pantalla rota',
@@ -249,6 +257,26 @@ export const NewOrderPage: React.FC = () => {
   // Modo Solo Lectura para Administrador cuando Caja está Cerrada
   const [adminViewOnlyMode, setAdminViewOnlyMode] = useState(false);
 
+  // Desplegables de Marca y Modelo (compatibles con iOS Safari y PC)
+  const [isBrandDropdownOpen, setIsBrandDropdownOpen] = useState(false);
+  const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
+  const brandContainerRef = useRef<HTMLDivElement>(null);
+  const modelContainerRef = useRef<HTMLDivElement>(null);
+
+  // Cerrar desplegables al hacer clic fuera
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (brandContainerRef.current && !brandContainerRef.current.contains(e.target as Node)) {
+        setIsBrandDropdownOpen(false);
+      }
+      if (modelContainerRef.current && !modelContainerRef.current.contains(e.target as Node)) {
+        setIsModelDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
   // Fecha de hoy en formato YYYY-MM-DD
   const todayStr = useMemo(() => {
     const d = new Date();
@@ -313,6 +341,59 @@ export const NewOrderPage: React.FC = () => {
     (p: any) => p.brand.toLowerCase() === deviceBrand.trim().toLowerCase()
   );
   const availableModels = currentBrandPreset?.models || [];
+
+  // Filtrado de Marcas para desplegable táctil / iOS
+  const filteredBrands = useMemo(() => {
+    if (!deviceBrand.trim()) return brandPresets;
+    const term = deviceBrand.trim().toLowerCase();
+    return brandPresets.filter((p: any) => p.brand.toLowerCase().includes(term));
+  }, [brandPresets, deviceBrand]);
+
+  // Filtrado de Modelos según búsqueda o marca seleccionada
+  const filteredModels = useMemo<string[]>(() => {
+    if (!deviceModel.trim()) return availableModels;
+    const term = deviceModel.trim().toLowerCase();
+    return availableModels.filter((m: string) => m.toLowerCase().includes(term));
+  }, [availableModels, deviceModel]);
+
+  // Selección de Marca: Al cambiar de marca, se limpia automáticamente el modelo y color
+  const handleSelectBrand = (brandName: string) => {
+    setDeviceBrand(brandName);
+    setDeviceModel('');
+    setDeviceColor('');
+    setIsBrandDropdownOpen(false);
+    setIsModelDropdownOpen(true);
+  };
+
+  const handleBrandChange = (val: string) => {
+    setDeviceBrand(val);
+    if (val.trim().toLowerCase() !== deviceBrand.trim().toLowerCase()) {
+      setDeviceModel('');
+      setDeviceColor('');
+    }
+    setIsBrandDropdownOpen(true);
+  };
+
+  const handleClearBrand = () => {
+    setDeviceBrand('');
+    setDeviceModel('');
+    setDeviceColor('');
+    setIsBrandDropdownOpen(true);
+  };
+
+  // Selección de Modelo
+  const handleSelectModel = (modelName: string) => {
+    setDeviceModel(modelName);
+    setDeviceColor('');
+    setIsModelDropdownOpen(false);
+  };
+
+  // Limpieza rápida del modelo en 1 solo clic
+  const handleClearModel = () => {
+    setDeviceModel('');
+    setDeviceColor('');
+    setIsModelDropdownOpen(true);
+  };
 
   // ========================================================
   // LÓGICA DE REPARACIONES SOLICITADAS (SECCIÓN 1 - BURBUJAS)
@@ -786,7 +867,7 @@ export const NewOrderPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        setClientName(matchedClient.fullName);
+                        setClientName(toTitleCase(matchedClient.fullName));
                         if (matchedClient.phonePrimary) setClientPhone(matchedClient.phonePrimary);
                         if (matchedClient.phoneReference) setClientRefPhone(matchedClient.phoneReference);
                         if (matchedClient.ci) setClientCi(matchedClient.ci);
@@ -807,7 +888,7 @@ export const NewOrderPage: React.FC = () => {
                   type="text"
                   required
                   value={clientName}
-                  onChange={e => setClientName(e.target.value)}
+                  onChange={e => setClientName(toTitleCase(e.target.value))}
                   placeholder="Ej. Ronald Aguilera"
                   className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] focus:border-[#00E5FF] outline-none"
                 />
@@ -868,39 +949,141 @@ export const NewOrderPage: React.FC = () => {
 
             <div className="space-y-3.5 text-xs">
               <div className="grid grid-cols-2 gap-3">
-                <div>
+                {/* SELECTOR DE MARCA (100% compatible con iOS y PC) */}
+                <div ref={brandContainerRef} className="relative">
                   <label className="block text-[#94A3B8] font-semibold mb-1.5">Marca *</label>
-                  <input
-                    type="text"
-                    required
-                    list="brands-list"
-                    value={deviceBrand}
-                    onChange={e => setDeviceBrand(e.target.value)}
-                    placeholder="Ej. Apple / Samsung"
-                    className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] focus:border-[#00E5FF] outline-none"
-                  />
-                  <datalist id="brands-list">
-                    {brandPresets.map((p: any) => (
-                      <option key={p.brand} value={p.brand} />
-                    ))}
-                  </datalist>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      required
+                      value={deviceBrand}
+                      onChange={e => handleBrandChange(e.target.value)}
+                      onFocus={() => setIsBrandDropdownOpen(true)}
+                      placeholder="Ej. Apple / Samsung"
+                      className="w-full pl-3 pr-14 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] focus:border-[#00E5FF] outline-none text-xs"
+                    />
+                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center">
+                      {deviceBrand && (
+                        <button
+                          type="button"
+                          onClick={handleClearBrand}
+                          className="p-1 rounded-md text-gray-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                          title="Borrar marca"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsBrandDropdownOpen(prev => !prev)}
+                        className="p-1 rounded-md text-gray-400 hover:text-[#00E5FF] transition cursor-pointer"
+                        title="Ver marcas"
+                      >
+                        <ChevronDown size={14} className={`transition-transform duration-200 ${isBrandDropdownOpen ? 'rotate-180 text-[#00E5FF]' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Menú desplegable táctil de Marcas */}
+                  {isBrandDropdownOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 z-40 bg-[#0D121F] border border-[#00E5FF]/40 rounded-xl shadow-2xl max-h-56 overflow-y-auto no-scrollbar p-1.5 space-y-0.5">
+                      {filteredBrands.length > 0 ? (
+                        filteredBrands.map((p: any) => {
+                          const isSelected = deviceBrand.toLowerCase() === p.brand.toLowerCase();
+                          return (
+                            <button
+                              key={p.brand}
+                              type="button"
+                              onClick={() => handleSelectBrand(p.brand)}
+                              className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-between cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#00E5FF]/20 text-[#00E5FF] font-bold'
+                                  : 'text-gray-300 hover:bg-[#131926] hover:text-white'
+                              }`}
+                            >
+                              <span>{p.brand}</span>
+                              {isSelected && <Check size={13} className="text-[#00E5FF]" />}
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <div className="px-3 py-2 text-[11px] text-gray-400">
+                          Usar "{deviceBrand}"
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <div>
+
+                {/* SELECTOR DE MODELO (Con borrado en 1 clic y desplegable) */}
+                <div ref={modelContainerRef} className="relative">
                   <label className="block text-[#94A3B8] font-semibold mb-1.5">Modelo *</label>
-                  <input
-                    type="text"
-                    required
-                    list="models-list"
-                    value={deviceModel}
-                    onChange={e => setDeviceModel(e.target.value)}
-                    placeholder="Ej. iPhone 15 Pro / S24 Ultra"
-                    className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] focus:border-[#00E5FF] outline-none"
-                  />
-                  <datalist id="models-list">
-                    {availableModels.map((m: string) => (
-                      <option key={m} value={m} />
-                    ))}
-                  </datalist>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      required
+                      value={deviceModel}
+                      onChange={e => {
+                        setDeviceModel(e.target.value);
+                        setIsModelDropdownOpen(true);
+                      }}
+                      onFocus={() => setIsModelDropdownOpen(true)}
+                      placeholder={availableModels.length > 0 ? "Seleccionar o escribir..." : "Ej. iPhone 15 Pro / S24 Ultra"}
+                      className="w-full pl-3 pr-14 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] focus:border-[#00E5FF] outline-none text-xs"
+                    />
+                    <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center">
+                      {deviceModel && (
+                        <button
+                          type="button"
+                          onClick={handleClearModel}
+                          className="p-1 rounded-md text-gray-400 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                          title="Borrar modelo completo"
+                        >
+                          <X size={13} />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setIsModelDropdownOpen(prev => !prev)}
+                        className="p-1 rounded-md text-gray-400 hover:text-[#00E5FF] transition cursor-pointer"
+                        title="Ver modelos"
+                      >
+                        <ChevronDown size={14} className={`transition-transform duration-200 ${isModelDropdownOpen ? 'rotate-180 text-[#00E5FF]' : ''}`} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Menú desplegable táctil de Modelos */}
+                  {isModelDropdownOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1.5 z-40 bg-[#0D121F] border border-[#00E5FF]/40 rounded-xl shadow-2xl max-h-56 overflow-y-auto no-scrollbar p-1.5 space-y-0.5">
+                      {filteredModels.length > 0 ? (
+                        filteredModels.map((m: string) => {
+                          const isSelected = deviceModel.toLowerCase() === m.toLowerCase();
+                          return (
+                            <button
+                              key={m}
+                              type="button"
+                              onClick={() => handleSelectModel(m)}
+                              className={`w-full text-left px-3 py-2 rounded-lg text-xs font-medium transition-colors flex items-center justify-between cursor-pointer ${
+                                isSelected
+                                  ? 'bg-[#00E5FF]/20 text-[#00E5FF] font-bold'
+                                  : 'text-gray-300 hover:bg-[#131926] hover:text-white'
+                              }`}
+                            >
+                              <span className="truncate">{m}</span>
+                              {isSelected && <Check size={13} className="text-[#00E5FF] shrink-0" />}
+                            </button>
+                          );
+                        })
+                      ) : (
+                        <div className="px-3 py-2 text-[11px] text-gray-400">
+                          {availableModels.length === 0
+                            ? 'Escribe el modelo o selecciona una marca'
+                            : `Sin coincidencias para "${deviceModel}"`}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -1044,10 +1227,15 @@ export const NewOrderPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Sugerencias Rápidas de Reparación (Chips con Toggle) */}
+              {/* Sugerencias Rápidas de Reparación (12 Chips en Pares - Réplica de Estado Físico) */}
               <div className="space-y-1.5 pt-1">
-                <span className="text-[10px] text-[#64748B] font-semibold block">Sugerencias rápidas (Clic para alternar):</span>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[#94A3B8] font-semibold text-[11px]">
+                    Reparaciones Comunes (Atajos en Pares)
+                  </label>
+                  <span className="text-[10px] text-[#64748B]">Click para alternar</span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
                   {COMMON_REPAIRS.map(repair => {
                     const checked = isRepairSelected(repair);
                     return (
@@ -1055,14 +1243,18 @@ export const NewOrderPage: React.FC = () => {
                         type="button"
                         key={repair}
                         onClick={() => toggleRepair(repair)}
-                        className={`px-2 py-1 rounded-lg text-[10px] font-semibold transition-all cursor-pointer border flex items-center gap-1 ${
+                        className={`px-2.5 py-1.5 rounded-lg text-left text-[11px] transition-all flex items-center justify-between cursor-pointer border ${
                           checked
-                            ? 'bg-[#00E5FF] text-black border-[#00E5FF] shadow-sm shadow-[#00E5FF]/20 font-bold'
+                            ? 'bg-[#00E5FF]/15 text-[#00E5FF] border-[#00E5FF]/50 font-semibold shadow-sm shadow-[#00E5FF]/10'
                             : 'bg-[#0D121F] text-[#94A3B8] border-[#1E293B] hover:text-white hover:border-[#334155]'
                         }`}
                       >
-                        <span>{repair}</span>
-                        {checked && <Check size={10} />}
+                        <span className="truncate pr-1">{repair}</span>
+                        <span className={`w-3.5 h-3.5 shrink-0 rounded flex items-center justify-center border text-[9px] ${
+                          checked ? 'bg-[#00E5FF] border-[#00E5FF] text-black font-bold' : 'border-[#475569]'
+                        }`}>
+                          {checked && '✓'}
+                        </span>
                       </button>
                     );
                   })}
