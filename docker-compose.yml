@@ -9,7 +9,7 @@ services:
       - POSTGRES_USER=${DB_USER:-postgres}
       - POSTGRES_PASSWORD=${DB_PASSWORD:-postgres}
     ports:
-      - "127.0.0.1:${DB_PORT:-5432}:5432"
+      - "${DB_PORT:-5432}:5432"
     restart: always
 
   minio_pfix:
@@ -23,8 +23,8 @@ services:
     volumes:
       - minio_data:/data
     ports:
-      - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
+      - "9000:9000"
+      - "9001:9001"
     restart: always
 
   backend_pfix:
@@ -37,7 +37,7 @@ services:
     volumes:
       - ./phone-fix-backend:/app
     ports:
-      - "127.0.0.1:8000:8000"
+      - "8000:8000"
     env_file:
       - .env
     depends_on:
@@ -52,33 +52,13 @@ services:
       - ./phone-fix-frontend:/app
       - /app/node_modules
     ports:
-      - "127.0.0.1:5173:5173"
+      - "5173:5173"
     env_file:
       - .env
     depends_on:
       - backend_pfix
     restart: always
 
-  caddy_pfix:
-    image: caddy:2-alpine
-    container_name: phonefix_caddy
-    restart: always
-    ports:
-      - "80:80"
-      - "443:443"
-    environment:
-      - DOMAIN=${DOMAIN:-localhost}
-    volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
-    depends_on:
-      - frontend_pfix
-      - backend_pfix
-      - minio_pfix
-
 volumes:
   postgres_data:
   minio_data:
-  caddy_data:
-  caddy_config:
