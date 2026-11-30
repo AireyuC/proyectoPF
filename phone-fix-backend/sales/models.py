@@ -85,3 +85,64 @@ class CashClose(models.Model):
 
     def __str__(self):
         return f"Cierre {self.date.strftime('%d/%m/%Y')} - Dif: Bs. {self.difference}"
+
+class CashSession(models.Model):
+    class Status(models.TextChoices):
+        ABIERTA = 'ABIERTA', 'Abierta'
+        CERRADA = 'CERRADA', 'Cerrada'
+
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.ABIERTA, verbose_name="Estado de Caja")
+    opened_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha y Hora de Apertura")
+    opened_by = models.ForeignKey('staff.User', on_delete=models.PROTECT, related_name='opened_cash_sessions', verbose_name="Abierta por")
+    initial_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Efectivo Inicial en Caja (Bs.)")
+    notes = models.TextField(blank=True, null=True, verbose_name="Notas de Apertura")
+
+    closed_at = models.DateTimeField(null=True, blank=True, verbose_name="Fecha y Hora de Cierre")
+    closed_by = models.ForeignKey('staff.User', on_delete=models.PROTECT, null=True, blank=True, related_name='closed_cash_sessions', verbose_name="Cerrada por")
+    close_notes = models.TextField(blank=True, null=True, verbose_name="Notas de Cierre")
+
+    # Resumen acumulado de la sesión al cierre
+    sales_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Ventas Efectivo (Bs.)")
+    sales_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Ventas QR (Bs.)")
+    repairs_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Taller Efectivo (Bs.)")
+    repairs_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Taller QR (Bs.)")
+    expenses_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Egresos y Repuestos Caseta (Bs.)")
+    deposit_refunds_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Señas Devueltas (Bs.)")
+
+    expected_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Efectivo Esperado (Bs.)")
+    actual_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Efectivo Físico Arqueado (Bs.)")
+    difference = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Diferencia (+/- Bs.)")
+    expected_qr_total = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Total QR Bancario (Bs.)")
+    receipt_minio_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Foto / Comprobante Cierre en MinIO")
+
+    class Meta:
+        verbose_name = "Sesión de Caja"
+        verbose_name_plural = "Sesiones de Caja"
+        ordering = ['-opened_at']
+
+    @classmethod
+    def get_active_session(cls):
+        """Devuelve la sesión activa actualmente abierta si existe, o None"""
+        return cls.objects.filter(status=cls.Status.ABIERTA).order_by('-opened_at').first()
+
+    @classmethod
+    def assert_open(cls):
+        """Valida que la caja esté abierta. Si está cerrada, lanza excepción bloqueante."""
+        session = cls.get_active_session()
+        if not session:
+            raise PermissionError("OPERACIÓN BLOQUEADA: La caja diaria se encuentra CERRADA. Debe realizar la Apertura de Caja antes de recibir o mover dinero circulante (ventas, compras o recepciones).")
+        return session
+
+    def calculate_expected_cash(self):
+        return (self.initial_cash + self.sales_cash + self.repairs_cash) - (self.expenses_cash + self.deposit_refunds_cash)
+
+    def calculate_expected_qr(self):
+        return self.sales_qr + self.repairs_qr
+
+    def __str__(self):
+        return f"Sesión Caja #{self.id} [{self.status}] - Apertura: {self.opened_at.strftime('%d/%m/%Y %H:%M')}"
+
+def assert_cash_session_open():
+    return CashSession.assert_open()
+
+

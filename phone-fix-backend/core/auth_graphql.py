@@ -19,7 +19,16 @@ class AuthMutation:
         if user is None:
             return None
         
-        user_role = user.role_ref.name if getattr(user, 'role_ref', None) else getattr(user, 'role', 'STAFF')
+        if not getattr(user, 'role_ref', None) and not user.is_admin():
+            from staff.models import Role
+            recep = Role.objects.filter(name__icontains="Recep").first()
+            if recep:
+                user.role_ref = recep
+                user.save(update_fields=['role_ref'])
+
+        user_role = user.role_ref.name if getattr(user, 'role_ref', None) else (
+            "Administrador" if user.is_admin() else "Recepción y Caja"
+        )
         perms = user.get_all_permission_codes() if hasattr(user, 'get_all_permission_codes') else []
 
         # Generate JWT token

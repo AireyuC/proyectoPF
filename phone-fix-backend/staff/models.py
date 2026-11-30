@@ -76,6 +76,9 @@ class User(AbstractUser):
             return True
         if self.role_ref:
             return self.role_ref.role_permissions.filter(permission__code=perm_code).exists()
+        default_role = Role.objects.filter(name__icontains="Recep").first()
+        if default_role:
+            return default_role.role_permissions.filter(permission__code=perm_code).exists()
         return False
 
     def get_all_permission_codes(self) -> list[str]:
@@ -83,6 +86,9 @@ class User(AbstractUser):
             return list(Permission.objects.values_list('code', flat=True))
         if self.role_ref:
             return list(Permission.objects.filter(role_permissions__role=self.role_ref).values_list('code', flat=True))
+        default_role = Role.objects.filter(name__icontains="Recep").first()
+        if default_role:
+            return list(Permission.objects.filter(role_permissions__role=default_role).values_list('code', flat=True))
         return []
 
     def __str__(self):

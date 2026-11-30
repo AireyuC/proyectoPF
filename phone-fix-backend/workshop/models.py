@@ -191,3 +191,56 @@ class RepairPartItem(models.Model):
 
     def __str__(self):
         return f"{self.name} - Bs. {self.price}"
+
+class PhotoUploadSession(models.Model):
+    class Status(models.TextChoices):
+        PENDIENTE = 'PENDIENTE', 'Pendiente'
+        COMPLETO = 'COMPLETO', 'Completo'
+        EXPIRADO = 'EXPIRADO', 'Expirado'
+
+    token = models.CharField(max_length=64, unique=True, db_index=True, verbose_name="Token de Sesión Móvil")
+    created_by = models.ForeignKey('staff.User', on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Iniciado por")
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDIENTE, verbose_name="Estado de Sesión")
+    expires_at = models.DateTimeField(verbose_name="Fecha/Hora de Expiración")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Sesión de Carga de Fotos"
+        verbose_name_plural = "Sesiones de Carga de Fotos"
+        ordering = ['-created_at']
+
+    def is_expired(self):
+        return timezone.now() > self.expires_at
+
+    def __str__(self):
+        return f"Sesión Foto #{self.token[:8]} ({self.status})"
+
+class DevicePhoto(models.Model):
+    class Side(models.TextChoices):
+        FRONTAL = 'FRONTAL', 'Frontal (Pantalla)'
+        TRASERA = 'TRASERA', 'Trasera (Tapa y Cámaras)'
+        SUPERIOR = 'SUPERIOR', 'Borde Superior'
+        INFERIOR = 'INFERIOR', 'Borde Inferior (Puerto Carga)'
+        IZQUIERDO = 'IZQUIERDO', 'Borde Izquierdo'
+        DERECHO = 'DERECHO', 'Borde Derecho'
+
+    device = models.ForeignKey(Device, related_name='photos', on_delete=models.CASCADE, null=True, blank=True, verbose_name="Dispositivo")
+    upload_session = models.ForeignKey(PhotoUploadSession, related_name='photos', on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Sesión Temporal")
+    side = models.CharField(max_length=20, choices=Side.choices, verbose_name="Ángulo / Cara")
+    s3_key = models.CharField(max_length=255, verbose_name="Clave en MinIO S3")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        verbose_name = "Fotografía de Dispositivo"
+        verbose_name_plural = "Fotografías de Dispositivos"
+        ordering = ['created_at']
+
+    @property
+    def public_url(self):
+        from .invoices import get_public_url
+        return get_public_url(self.s3_key)
+
+    def __str__(self):
+        dev = str(self.device) if self.device else f"Sesión {self.upload_session_id}"
+        return f"Foto {self.side} - {dev}"
+

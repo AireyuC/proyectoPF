@@ -1,3 +1,5 @@
+import os
+import uuid
 import strawberry
 from typing import Optional, List
 from decimal import Decimal
@@ -5,11 +7,14 @@ from datetime import datetime, date, timedelta
 from django.utils import timezone
 from django.db import transaction
 from django.db.models import Q
-from .models import Supplier, Device, RepairOrder, RepairPartItem
+from .models import Supplier, Device, RepairOrder, RepairPartItem, DevicePhoto, PhotoUploadSession
 from clients.models import Client
 from inventory.models import Product
 from core.auth_graphql import get_user_from_jwt
+from sales.models import assert_cash_session_open
 from .invoices import generate_repair_invoice_pdf, get_public_url
+from .media import upload_base64_photo, delete_s3_photo
+from .cleanup import discard_single_session, cleanup_orphaned_sessions
 
 @strawberry.type
 class BrandPresetType:
@@ -43,6 +48,48 @@ class SupplierType:
         )
 
 @strawberry.type
+class DevicePhotoType:
+    id: int
+    side: str
+    s3_key: str
+    public_url: str
+    created_at: str
+    file_name: str
+    format: str
+
+    @classmethod
+    def from_model(cls, p: DevicePhoto) -> "DevicePhotoType":
+        fname = os.path.basename(p.s3_key) if p.s3_key else f"{p.side.upper()}.webp"
+        fmt = fname.split('.')[-1].upper() if '.' in fname else 'WEBP'
+        return cls(
+            id=p.id,
+            side=p.side,
+            s3_key=p.s3_key,
+            public_url=p.public_url,
+            created_at=p.created_at.isoformat() if p.created_at else "",
+            file_name=fname,
+            format=fmt
+        )
+
+@strawberry.type
+class PhotoUploadSessionType:
+    token: str
+    status: str
+    is_expired: bool
+    expires_at: str
+    photos: List[DevicePhotoType]
+
+    @classmethod
+    def from_model(cls, s: PhotoUploadSession) -> "PhotoUploadSessionType":
+        return cls(
+            token=s.token,
+            status=s.status,
+            is_expired=s.is_expired(),
+            expires_at=s.expires_at.isoformat() if s.expires_at else "",
+            photos=[DevicePhotoType.from_model(p) for p in s.photos.all().order_by('created_at')]
+        )
+
+@strawberry.type
 class DeviceType:
     id: int
     brand: str
@@ -52,6 +99,7 @@ class DeviceType:
     imei_printed: Optional[str]
     passcode: Optional[str]
     physical_condition: List[str]
+    photos: List[DevicePhotoType]
 
     @classmethod
     def from_model(cls, d: Device) -> "DeviceType":
@@ -63,7 +111,8 @@ class DeviceType:
             imei=d.imei,
             imei_printed=d.imei_printed,
             passcode=d.passcode,
-            physical_condition=d.physical_condition if isinstance(d.physical_condition, list) else []
+            physical_condition=d.physical_condition if isinstance(d.physical_condition, list) else [],
+            photos=[DevicePhotoType.from_model(p) for p in d.photos.all().order_by('created_at')]
         )
 
 @strawberry.type
@@ -140,6 +189,7 @@ class RepairOrderType:
     invoice_pdf_url: Optional[str]
     invoice_generated_at: Optional[str]
     parts: List[RepairPartItemType]
+    photos: List[DevicePhotoType]
 
     @classmethod
     def from_model(cls, o: RepairOrder) -> "RepairOrderType":
@@ -190,7 +240,8 @@ class RepairOrderType:
             invoice_number=o.invoice_number,
             invoice_pdf_url=get_public_url(o.invoice_pdf_key) if o.invoice_pdf_key else None,
             invoice_generated_at=o.invoice_generated_at.isoformat() if o.invoice_generated_at else None,
-            parts=[RepairPartItemType.from_model(p) for p in o.parts.all()]
+            parts=[RepairPartItemType.from_model(p) for p in o.parts.all()],
+            photos=[DevicePhotoType.from_model(p) for p in o.device.photos.all().order_by('created_at')] if o.device else []
         )
 
 @strawberry.input
@@ -220,6 +271,7 @@ class CreateRepairOrderInput:
     deposit_qr: float = 0.0
     delivery_promise_date: Optional[str] = None
     initial_photo_key: Optional[str] = None
+    photo_session_token: Optional[str] = None
 
 @strawberry.input
 class AddRepairPartInput:
@@ -279,6 +331,13 @@ class WorkshopQuery:
         return [RepairOrderType.from_model(o) for o in qs]
 
     @strawberry.field
+    def photo_upload_session(self, token: str) -> Optional[PhotoUploadSessionType]:
+        session = PhotoUploadSession.objects.filter(token=token).prefetch_related('photos').first()
+        if not session:
+            return None
+        return PhotoUploadSessionType.from_model(session)
+
+    @strawberry.field
     def device_brand_presets(self) -> List[BrandPresetType]:
         """Catálogo maestro de marcas y modelos populares en Montero, Santa Cruz"""
         return [
@@ -335,6 +394,7 @@ class WorkshopMutation:
 
     @strawberry.mutation
     def create_repair_order(self, input: CreateRepairOrderInput) -> RepairOrderType:
+        assert_cash_session_open()
         client = Client.objects.get(id=input.client_id)
         
         with transaction.atomic():
@@ -380,6 +440,15 @@ class WorkshopMutation:
                 warranty=RepairOrder.WarrantyPeriod.THREE_WEEKS
             )
 
+            # Si viene un photo_session_token, asociamos las fotos tomadas en esa sesión al nuevo dispositivo
+            if input.photo_session_token:
+                session = PhotoUploadSession.objects.filter(token=input.photo_session_token).first()
+                if session:
+                    session.photos.all().update(device=device)
+                    session.status = PhotoUploadSession.Status.COMPLETO
+                    session.expires_at = timezone.now()
+                    session.save()
+
         return RepairOrderType.from_model(order)
 
     @strawberry.mutation
@@ -410,6 +479,8 @@ class WorkshopMutation:
 
     @strawberry.mutation
     def add_repair_part(self, input: AddRepairPartInput) -> RepairPartItemType:
+        if input.cost > 0 or input.source_type == RepairPartItem.SourceType.EXTERNAL:
+            assert_cash_session_open()
         order = RepairOrder.objects.get(ticket_number=input.ticket_number)
         if order.status in [RepairOrder.Status.ENTREGADO_REPARADO, RepairOrder.Status.ENTREGADO_SIN_REPARAR, RepairOrder.Status.DECLARADO_ABANDONO]:
             raise PermissionError("Esta orden ya ha sido entregada y cerrada. No se pueden agregar repuestos adicionales.")
@@ -453,6 +524,8 @@ class WorkshopMutation:
         warranty: Optional[str] = "3_SEMANAS",
         warranty_custom_notes: Optional[str] = None
     ) -> Optional[RepairOrderType]:
+        if final_payment_cash > 0 or final_payment_qr > 0:
+            assert_cash_session_open()
         order = RepairOrder.objects.filter(ticket_number=ticket_number).first()
         if not order:
             return None
@@ -483,6 +556,8 @@ class WorkshopMutation:
         refund_method: Optional[str] = "EFECTIVO",
         reason: Optional[str] = None
     ) -> Optional[RepairOrderType]:
+        if refund_cash > 0:
+            assert_cash_session_open()
         order = RepairOrder.objects.filter(ticket_number=ticket_number).first()
         if not order:
             return None
@@ -575,3 +650,106 @@ class WorkshopMutation:
         generate_repair_invoice_pdf(order)
         order.refresh_from_db()
         return RepairOrderType.from_model(order)
+
+    @strawberry.mutation
+    def create_photo_upload_session(self, info: strawberry.Info) -> PhotoUploadSessionType:
+        # Límite secundario automático: purgar sesiones huérfanas/expiradas de MinIO para no tener fotos basura
+        try:
+            cleanup_orphaned_sessions(max_age_minutes=30)
+        except Exception as e:
+            print(f"Aviso en limpieza automática de sesiones huérfanas: {e}")
+
+        user = None
+        try:
+            req = getattr(info.context, 'request', info.context)
+            if hasattr(req, 'META'):
+                user = get_user_from_jwt(req)
+        except Exception:
+            pass
+
+        session = PhotoUploadSession.objects.create(
+            token=uuid.uuid4().hex,
+            created_by=user if user and getattr(user, 'is_authenticated', False) else None,
+            expires_at=timezone.now() + timedelta(minutes=30),
+            status=PhotoUploadSession.Status.PENDIENTE
+        )
+        return PhotoUploadSessionType.from_model(session)
+
+    @strawberry.mutation
+    def discard_photo_upload_session(self, session_token: str) -> bool:
+        """Descarta y elimina físicamente de MinIO las fotos de una sesión que no llegó a emitirse en un ticket"""
+        return discard_single_session(session_token)
+
+    @strawberry.mutation
+    def upload_session_photo(self, session_token: str, side: str, image_base64: str) -> DevicePhotoType:
+        session = PhotoUploadSession.objects.filter(token=session_token).first()
+        if not session:
+            raise Exception("Sesión de carga no válida o no encontrada")
+        if session.status == PhotoUploadSession.Status.COMPLETO or session.is_expired():
+            raise Exception("La sesión de captura ha sido completada o ha expirado. Por favor genera un nuevo código QR")
+
+        valid_sides = [choice[0] for choice in DevicePhoto.Side.choices]
+        if side not in valid_sides:
+            raise Exception(f"Lado no válido: {side}. Opciones: {valid_sides}")
+
+        existing = session.photos.filter(side=side).first()
+        old_key = existing.s3_key if existing else None
+
+        # Nombre estructurado con ángulo, timestamp y formato
+        timestamp_str = timezone.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"{side.upper()}_{timestamp_str}.webp"
+        s3_key = f"inspections/session_{session.token}/{filename}"
+        s3_key, _ = upload_base64_photo(image_base64, s3_key)
+
+        # Si ya existía una foto previa en este ángulo, asegurar reemplazo en MinIO eliminando el objeto anterior
+        if old_key and old_key != s3_key:
+            delete_s3_photo(old_key)
+
+        if existing:
+            existing.s3_key = s3_key
+            existing.created_at = timezone.now()
+            existing.save(update_fields=['s3_key', 'created_at'])
+            photo = existing
+        else:
+            photo = DevicePhoto.objects.create(
+                upload_session=session,
+                side=side,
+                s3_key=s3_key
+            )
+        return DevicePhotoType.from_model(photo)
+
+    @strawberry.mutation
+    def upload_device_photo(self, ticket_number: str, side: str, image_base64: str) -> DevicePhotoType:
+        order = RepairOrder.objects.filter(ticket_number=ticket_number).select_related('device').first()
+        if not order or not order.device:
+            raise Exception("Orden de reparación o dispositivo no encontrado")
+
+        valid_sides = [choice[0] for choice in DevicePhoto.Side.choices]
+        if side not in valid_sides:
+            raise Exception(f"Lado no válido: {side}. Opciones: {valid_sides}")
+
+        existing = order.device.photos.filter(side=side).first()
+        old_key = existing.s3_key if existing else None
+
+        clean_ticket = ticket_number.replace('#', '').strip()
+        timestamp_str = timezone.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"TICKET_{clean_ticket}_{side.upper()}_{timestamp_str}.webp"
+        s3_key = f"inspections/dev_{order.device.id}/{filename}"
+        s3_key, _ = upload_base64_photo(image_base64, s3_key)
+
+        # Si ya existía una foto previa, asegurar reemplazo en MinIO eliminando el objeto anterior
+        if old_key and old_key != s3_key:
+            delete_s3_photo(old_key)
+
+        if existing:
+            existing.s3_key = s3_key
+            existing.created_at = timezone.now()
+            existing.save(update_fields=['s3_key', 'created_at'])
+            photo = existing
+        else:
+            photo = DevicePhoto.objects.create(
+                device=order.device,
+                side=side,
+                s3_key=s3_key
+            )
+        return DevicePhotoType.from_model(photo)

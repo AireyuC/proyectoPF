@@ -5,7 +5,7 @@ from datetime import datetime, date, timedelta
 from django.utils import timezone
 from django.db import transaction
 from django.db.models import Sum, Q
-from .models import Sale, SaleItem, CashClose
+from .models import Sale, SaleItem, CashClose, CashSession, assert_cash_session_open
 from inventory.models import Product
 from workshop.models import RepairOrder, RepairPartItem
 from core.auth_graphql import get_user_from_jwt
@@ -155,6 +155,55 @@ class CashCloseType:
         )
 
 @strawberry.type
+class CashSessionType:
+    id: int
+    status: str
+    opened_at: str
+    opened_by_name: str
+    initial_cash: float
+    notes: Optional[str]
+    closed_at: Optional[str]
+    closed_by_name: Optional[str]
+    close_notes: Optional[str]
+    sales_cash: float
+    sales_qr: float
+    repairs_cash: float
+    repairs_qr: float
+    expenses_cash: float
+    deposit_refunds_cash: float
+    expected_cash: float
+    actual_cash: float
+    difference: float
+    expected_qr_total: float
+    receipt_minio_key: Optional[str]
+
+    @classmethod
+    def from_model(cls, s: CashSession) -> "CashSessionType":
+        return cls(
+            id=s.id,
+            status=s.status,
+            opened_at=s.opened_at.isoformat() if s.opened_at else "",
+            opened_by_name=s.opened_by.username if s.opened_by else "Sistema",
+            initial_cash=float(s.initial_cash),
+            notes=s.notes,
+            closed_at=s.closed_at.isoformat() if s.closed_at else None,
+            closed_by_name=s.closed_by.username if s.closed_by else None,
+            close_notes=s.close_notes,
+            sales_cash=float(s.sales_cash),
+            sales_qr=float(s.sales_qr),
+            repairs_cash=float(s.repairs_cash),
+            repairs_qr=float(s.repairs_qr),
+            expenses_cash=float(s.expenses_cash),
+            deposit_refunds_cash=float(s.deposit_refunds_cash),
+            expected_cash=float(s.expected_cash),
+            actual_cash=float(s.actual_cash),
+            difference=float(s.difference),
+            expected_qr_total=float(s.expected_qr_total),
+            receipt_minio_key=s.receipt_minio_key
+        )
+
+
+@strawberry.type
 class DrawerSummaryType:
     date: str
     initial_cash: float
@@ -194,6 +243,18 @@ class CreateCashCloseInput:
 @strawberry.type
 class SalesQuery:
     @strawberry.field
+    def current_cash_session(self) -> Optional[CashSessionType]:
+        session = CashSession.get_active_session()
+        if not session:
+            return None
+        return CashSessionType.from_model(session)
+
+    @strawberry.field
+    def cash_sessions(self, limit: Optional[int] = 30) -> List[CashSessionType]:
+        qs = CashSession.objects.select_related('opened_by', 'closed_by').all().order_by('-opened_at')[:limit]
+        return [CashSessionType.from_model(s) for s in qs]
+
+    @strawberry.field
     def sales(self, limit: Optional[int] = 50) -> List[SaleType]:
         qs = Sale.objects.select_related('user').prefetch_related('items').all().order_by('-created_at')[:limit]
         return [SaleType.from_model(s) for s in qs]
@@ -204,33 +265,51 @@ class SalesQuery:
         return [CashCloseType.from_model(c) for c in qs]
 
     @strawberry.field
-    def active_drawer_summary(self, initial_cash: float = 0.0) -> DrawerSummaryType:
+    def active_drawer_summary(self, initial_cash: Optional[float] = None) -> DrawerSummaryType:
         today = timezone.localdate()
-        today_start = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        active_session = CashSession.get_active_session()
+        
+        if active_session:
+            start_dt = active_session.opened_at
+            init_decimal = active_session.initial_cash if initial_cash is None else Decimal(str(initial_cash))
+        else:
+            start_dt = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+            init_decimal = Decimal(str(initial_cash or 0))
 
-        # 1. Ventas del día
-        today_sales = Sale.objects.filter(created_at__gte=today_start)
+        # 1. Ventas del período de sesión
+        today_sales = Sale.objects.filter(created_at__gte=start_dt)
         sales_cash = sum((s.payment_cash for s in today_sales), Decimal('0'))
         sales_qr = sum((s.payment_qr for s in today_sales), Decimal('0'))
 
-        # 2. Taller - Señas ingresadas hoy
-        today_repairs_deposits = RepairOrder.objects.filter(deposit_date__gte=today_start)
+        # 2. Taller - Señas ingresadas en la sesión
+        today_repairs_deposits = RepairOrder.objects.filter(
+            Q(deposit_date__gte=start_dt) |
+            Q(deposit_date__isnull=True, created_at__gte=start_dt)
+        ).filter(Q(deposit_cash__gt=0) | Q(deposit_qr__gt=0))
         deposits_cash = sum((r.deposit_cash for r in today_repairs_deposits), Decimal('0'))
         deposits_qr = sum((r.deposit_qr for r in today_repairs_deposits), Decimal('0'))
 
-        # 3. Taller - Saldos finales cobrados hoy al entregar
-        today_deliveries = RepairOrder.objects.filter(delivered_at__gte=today_start)
+        # 3. Taller - Saldos finales cobrados en la sesión
+        today_deliveries = RepairOrder.objects.filter(delivered_at__gte=start_dt)
         deliveries_cash = sum((r.final_payment_cash for r in today_deliveries), Decimal('0'))
         deliveries_qr = sum((r.final_payment_qr for r in today_deliveries), Decimal('0'))
         
-        # 4. Taller - Devoluciones de seña hoy
-        refunds_cash = sum((r.deposit_refunded for r in today_deliveries if r.deposit_refunded > 0), Decimal('0'))
+        # 4. Taller - Devoluciones de seña en efectivo
+        refunds_cash = sum((r.deposit_refunded for r in today_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
+
+        # 5. Compras de Repuestos a Casetas / Proveedores Externos en Efectivo
+        parts_cash_qs = RepairPartItem.objects.filter(
+            source_type=RepairPartItem.SourceType.EXTERNAL,
+            cost__gt=0,
+            payment_method='EFECTIVO',
+            repair_order__created_at__gte=start_dt
+        )
+        expenses_cash = sum((p.cost for p in parts_cash_qs), Decimal('0'))
 
         total_repairs_cash = deposits_cash + deliveries_cash
         total_repairs_qr = deposits_qr + deliveries_qr
 
-        init_decimal = Decimal(str(initial_cash))
-        expected_cash = (init_decimal + sales_cash + total_repairs_cash) - refunds_cash
+        expected_cash = (init_decimal + sales_cash + total_repairs_cash) - (expenses_cash + refunds_cash)
         expected_qr = sales_qr + total_repairs_qr
 
         return DrawerSummaryType(
@@ -240,7 +319,7 @@ class SalesQuery:
             today_sales_qr=float(sales_qr),
             today_repairs_cash=float(total_repairs_cash),
             today_repairs_qr=float(total_repairs_qr),
-            today_expenses_cash=0.0,
+            today_expenses_cash=float(expenses_cash),
             today_refunds_cash=float(refunds_cash),
             expected_drawer_cash=float(expected_cash),
             expected_bank_qr=float(expected_qr)
@@ -430,7 +509,118 @@ class SalesQuery:
 @strawberry.type
 class SalesMutation:
     @strawberry.mutation
+    def open_cash_session(self, info: strawberry.Info, initial_cash: float, notes: Optional[str] = None) -> CashSessionType:
+        active = CashSession.get_active_session()
+        if active:
+            raise ValueError(f"Ya existe una caja abierta (Sesión #{active.id} abierta el {active.opened_at.strftime('%d/%m/%Y %H:%M')}). Debe cerrarla antes de abrir una nueva sesión.")
+
+        request = info.context.request
+        user = get_user_from_jwt(request)
+        if not user:
+            from staff.models import User
+            user = User.objects.first()
+
+        session = CashSession.objects.create(
+            status=CashSession.Status.ABIERTA,
+            opened_by=user,
+            initial_cash=Decimal(str(initial_cash)),
+            notes=notes
+        )
+        return CashSessionType.from_model(session)
+
+    @strawberry.mutation
+    def close_cash_session(
+        self,
+        info: strawberry.Info,
+        actual_cash: float,
+        expenses_cash: float = 0.0,
+        close_notes: Optional[str] = None,
+        receipt_minio_key: Optional[str] = None
+    ) -> CashSessionType:
+        session = CashSession.get_active_session()
+        if not session:
+            raise ValueError("No hay ninguna sesión de caja abierta actualmente para cerrar.")
+
+        request = info.context.request
+        user = get_user_from_jwt(request)
+        if not user:
+            from staff.models import User
+            user = User.objects.first()
+
+        now = timezone.now()
+        start_dt = session.opened_at
+
+        # Sumar operaciones durante la sesión
+        session_sales = Sale.objects.filter(created_at__gte=start_dt)
+        sales_cash = sum((s.payment_cash for s in session_sales), Decimal('0'))
+        sales_qr = sum((s.payment_qr for s in session_sales), Decimal('0'))
+
+        session_repairs_deposits = RepairOrder.objects.filter(
+            Q(deposit_date__gte=start_dt) |
+            Q(deposit_date__isnull=True, created_at__gte=start_dt)
+        ).filter(Q(deposit_cash__gt=0) | Q(deposit_qr__gt=0))
+        deposits_cash = sum((r.deposit_cash for r in session_repairs_deposits), Decimal('0'))
+        deposits_qr = sum((r.deposit_qr for r in session_repairs_deposits), Decimal('0'))
+
+        session_deliveries = RepairOrder.objects.filter(delivered_at__gte=start_dt)
+        deliveries_cash = sum((r.final_payment_cash for r in session_deliveries), Decimal('0'))
+        deliveries_qr = sum((r.final_payment_qr for r in session_deliveries), Decimal('0'))
+        refunds_cash = sum((r.deposit_refunded for r in session_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
+
+        # Egresos por compras de repuestos a casetas en efectivo
+        parts_cash_qs = RepairPartItem.objects.filter(
+            source_type=RepairPartItem.SourceType.EXTERNAL,
+            cost__gt=0,
+            payment_method='EFECTIVO',
+            repair_order__created_at__gte=start_dt
+        )
+        auto_expenses_cash = sum((p.cost for p in parts_cash_qs), Decimal('0'))
+        total_expenses = auto_expenses_cash + Decimal(str(expenses_cash or 0))
+
+        repairs_cash = deposits_cash + deliveries_cash
+        repairs_qr = deposits_qr + deliveries_qr
+
+        session.sales_cash = sales_cash
+        session.sales_qr = sales_qr
+        session.repairs_cash = repairs_cash
+        session.repairs_qr = repairs_qr
+        session.expenses_cash = total_expenses
+        session.deposit_refunds_cash = refunds_cash
+
+        actual_c = Decimal(str(actual_cash))
+        session.actual_cash = actual_c
+        session.expected_cash = session.calculate_expected_cash()
+        session.difference = session.actual_cash - session.expected_cash
+        session.expected_qr_total = session.calculate_expected_qr()
+        session.receipt_minio_key = receipt_minio_key
+        session.close_notes = close_notes
+        session.closed_at = now
+        session.closed_by = user
+        session.status = CashSession.Status.CERRADA
+        session.save()
+
+        # Registro en CashClose para retrocompatibilidad
+        CashClose.objects.create(
+            initial_cash=session.initial_cash,
+            sales_cash=session.sales_cash,
+            sales_qr=session.sales_qr,
+            repairs_cash=session.repairs_cash,
+            repairs_qr=session.repairs_qr,
+            expenses_cash=session.expenses_cash,
+            deposit_refunds_cash=session.deposit_refunds_cash,
+            expected_cash=session.expected_cash,
+            actual_cash=session.actual_cash,
+            difference=session.difference,
+            expected_qr_total=session.expected_qr_total,
+            receipt_minio_key=receipt_minio_key,
+            closed_by=user
+        )
+
+        return CashSessionType.from_model(session)
+
+    @strawberry.mutation
     def create_sale(self, info: strawberry.Info, input: CreateSaleInput) -> SaleType:
+        assert_cash_session_open()
         request = info.context.request
         user = get_user_from_jwt(request)
         if not user:

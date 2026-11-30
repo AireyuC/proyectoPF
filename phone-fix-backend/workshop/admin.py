@@ -1,5 +1,10 @@
 from django.contrib import admin
-from .models import Supplier, Device, RepairOrder, RepairPartItem
+from .models import Supplier, Device, RepairOrder, RepairPartItem, DevicePhoto, PhotoUploadSession
+
+class DevicePhotoInline(admin.TabularInline):
+    model = DevicePhoto
+    extra = 0
+    readonly_fields = ('side', 's3_key', 'created_at')
 
 class RepairPartItemInline(admin.TabularInline):
     model = RepairPartItem
@@ -15,6 +20,19 @@ class SupplierAdmin(admin.ModelAdmin):
 class DeviceAdmin(admin.ModelAdmin):
     list_display = ('brand', 'model', 'color', 'imei', 'created_at')
     search_fields = ('brand', 'model', 'imei')
+    inlines = [DevicePhotoInline]
+
+@admin.register(PhotoUploadSession)
+class PhotoUploadSessionAdmin(admin.ModelAdmin):
+    list_display = ('token', 'status', 'created_by', 'expires_at', 'created_at')
+    list_filter = ('status', 'created_at')
+    search_fields = ('token',)
+    inlines = [DevicePhotoInline]
+
+@admin.register(DevicePhoto)
+class DevicePhotoAdmin(admin.ModelAdmin):
+    list_display = ('id', 'device', 'upload_session', 'side', 's3_key', 'created_at')
+    list_filter = ('side', 'created_at')
 
 @admin.register(RepairOrder)
 class RepairOrderAdmin(admin.ModelAdmin):
