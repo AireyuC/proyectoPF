@@ -13,7 +13,7 @@ services:
     restart: always
 
   minio_pfix:
-    image: quay.io/minio/minio:latest
+    image: minio/minio:latest
     container_name: phonefix_minio
     command: server /data --console-address ":9001"
     environment:
