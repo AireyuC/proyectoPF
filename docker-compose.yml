@@ -13,8 +13,9 @@ services:
     restart: always
 
   minio_pfix:
-    image: quay.io/minio/minio:RELEASE.2024-11-07T00-52-20Z
+    image: cgr.dev/chainguard/minio:latest
     container_name: phonefix_minio
+    user: "0:0"
     command: server /data --console-address ":9001"
     environment:
       - MINIO_ROOT_USER=${MINIO_ROOT_USER:-admin}
