@@ -14,6 +14,7 @@ import { ClientsPage } from './features/clients/pages/ClientsPage';
 import { UsersPage } from './features/staff/pages/UsersPage';
 import { SuppliersPage } from './features/workshop/pages/SuppliersPage';
 import { AccountingLedgerPage } from './features/sales/pages/AccountingLedgerPage';
+import { MobilePhotoCapturePage } from './features/reception/pages/MobilePhotoCapturePage';
 
 function App() {
   return (
@@ -21,6 +22,10 @@ function App() {
       <Routes>
         {/* Ruta pública de acceso */}
         <Route path="/login" element={<LoginPage />} />
+
+        {/* Captura Remota de Fotos de Dispositivo vía QR Móvil (Pública con Token Temporal - Sin requerir Login) */}
+        <Route path="/captura-movil/:token" element={<MobilePhotoCapturePage />} />
+        <Route path="/camera-session/:token" element={<MobilePhotoCapturePage />} />
 
         {/* Todas las rutas del Dashboard están protegidas por sesión */}
         <Route path="/" element={<ProtectedRoute />}>
@@ -57,7 +62,7 @@ function App() {
             </Route>
 
             {/* Libro Contable General Inmutable */}
-            <Route element={<PermissionRoute permission="caja.movimientos.ver" />}>
+            <Route element={<PermissionRoute permission="seguridad.usuarios.ver" />}>
               <Route path="contabilidad" element={<AccountingLedgerPage />} />
             </Route>
 

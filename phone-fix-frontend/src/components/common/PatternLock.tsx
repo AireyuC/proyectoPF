@@ -24,6 +24,18 @@ const DOTS: Point[] = [
   { id: 9, x: 200, y: 200 },
 ];
 
+// Puntos intermedios colineales que deben saltarse/marcarse automáticamente al conectar extremos
+const INTERMEDIATE_POINTS: Record<string, number> = {
+  '1-3': 2, '3-1': 2,
+  '4-6': 5, '6-4': 5,
+  '7-9': 8, '9-7': 8,
+  '1-7': 4, '7-1': 4,
+  '2-8': 5, '8-2': 5,
+  '3-9': 6, '9-3': 6,
+  '1-9': 5, '9-1': 5,
+  '3-7': 5, '7-3': 5,
+};
+
 const HIT_RADIUS = 26; // Radio de colisión para enganchar el punto
 
 export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240 }) => {
@@ -68,10 +80,16 @@ export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240 }
       setSelected(newPath);
       setIsDrawing(true);
       setPointer(coords);
+      if (onChange) {
+        onChange(newPath);
+      }
     } else {
       setSelected([]);
       setIsDrawing(false);
       setPointer(null);
+      if (onChange) {
+        onChange([]);
+      }
     }
   };
 
@@ -84,8 +102,20 @@ export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240 }
 
     const hit = detectHit(coords, selected);
     if (hit) {
-      const nextPath = [...selected, hit];
+      const last = selected[selected.length - 1];
+      const mid = last ? INTERMEDIATE_POINTS[`${last}-${hit}`] : undefined;
+      const nextPath = [...selected];
+
+      // Si hay un punto intermedio colineal y no fue seleccionado, intercalarlo antes
+      if (mid && !nextPath.includes(mid)) {
+        nextPath.push(mid);
+      }
+      nextPath.push(hit);
+
       setSelected(nextPath);
+      if (onChange) {
+        onChange(nextPath);
+      }
       if (navigator.vibrate) {
         try { navigator.vibrate(15); } catch {}
       }

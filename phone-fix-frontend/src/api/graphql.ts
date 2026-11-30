@@ -157,6 +157,15 @@ export const GET_REPAIR_ORDERS = gql`
         isPaid
         supplierName
       }
+      photos {
+        id
+        side
+        s3Key
+        publicUrl
+        createdAt
+        fileName
+        format
+      }
     }
   }
 `;
@@ -218,6 +227,15 @@ export const GET_REPAIR_ORDER = gql`
         price
         isPaid
         supplierName
+      }
+      photos {
+        id
+        side
+        s3Key
+        publicUrl
+        createdAt
+        fileName
+        format
       }
     }
   }
@@ -562,6 +580,91 @@ export const GET_CASH_CLOSES = gql`
   }
 `;
 
+export const GET_CURRENT_CASH_SESSION = gql`
+  query GetCurrentCashSession {
+    currentCashSession {
+      id
+      status
+      openedAt
+      openedByName
+      initialCash
+      notes
+      closedAt
+      closedByName
+      closeNotes
+      salesCash
+      salesQr
+      repairsCash
+      repairsQr
+      expensesCash
+      depositRefundsCash
+      expectedCash
+      actualCash
+      difference
+      expectedQrTotal
+      receiptMinioKey
+    }
+  }
+`;
+
+export const OPEN_CASH_SESSION = gql`
+  mutation OpenCashSession($initialCash: Float!, $notes: String) {
+    openCashSession(initialCash: $initialCash, notes: $notes) {
+      id
+      status
+      openedAt
+      openedByName
+      initialCash
+      notes
+    }
+  }
+`;
+
+export const CLOSE_CASH_SESSION = gql`
+  mutation CloseCashSession($actualCash: Float!, $expensesCash: Float, $closeNotes: String, $receiptMinioKey: String) {
+    closeCashSession(actualCash: $actualCash, expensesCash: $expensesCash, closeNotes: $closeNotes, receiptMinioKey: $receiptMinioKey) {
+      id
+      status
+      openedAt
+      closedAt
+      closedByName
+      closeNotes
+      initialCash
+      expectedCash
+      actualCash
+      difference
+      expectedQrTotal
+    }
+  }
+`;
+
+export const GET_CASH_SESSIONS = gql`
+  query GetCashSessions($limit: Int) {
+    cashSessions(limit: $limit) {
+      id
+      status
+      openedAt
+      openedByName
+      initialCash
+      notes
+      closedAt
+      closedByName
+      closeNotes
+      salesCash
+      salesQr
+      repairsCash
+      repairsQr
+      expensesCash
+      depositRefundsCash
+      expectedCash
+      actualCash
+      difference
+      expectedQrTotal
+    }
+  }
+`;
+
+
 // ==========================================
 // SEGURIDAD: USUARIOS, ROLES & PERMISOS (RBAC)
 // ==========================================
@@ -659,4 +762,79 @@ export const CREATE_ROLE = gql`
     }
   }
 `;
+
+export const GET_PHOTO_UPLOAD_SESSION = gql`
+  query GetPhotoUploadSession($token: String!) {
+    photoUploadSession(token: $token) {
+      token
+      status
+      isExpired
+      expiresAt
+      photos {
+        id
+        side
+        s3Key
+        publicUrl
+        createdAt
+        fileName
+        format
+      }
+    }
+  }
+`;
+
+export const CREATE_PHOTO_UPLOAD_SESSION = gql`
+  mutation CreatePhotoUploadSession {
+    createPhotoUploadSession {
+      token
+      status
+      isExpired
+      expiresAt
+      photos {
+        id
+        side
+        s3Key
+        publicUrl
+        createdAt
+        fileName
+        format
+      }
+    }
+  }
+`;
+
+export const UPLOAD_SESSION_PHOTO = gql`
+  mutation UploadSessionPhoto($sessionToken: String!, $side: String!, $imageBase64: String!) {
+    uploadSessionPhoto(sessionToken: $sessionToken, side: $side, imageBase64: $imageBase64) {
+      id
+      side
+      s3Key
+      publicUrl
+      createdAt
+      fileName
+      format
+    }
+  }
+`;
+
+export const UPLOAD_DEVICE_PHOTO = gql`
+  mutation UploadDevicePhoto($ticketNumber: String!, $side: String!, $imageBase64: String!) {
+    uploadDevicePhoto(ticketNumber: $ticketNumber, side: $side, imageBase64: $imageBase64) {
+      id
+      side
+      s3Key
+      publicUrl
+      createdAt
+      fileName
+      format
+    }
+  }
+`;
+
+export const DISCARD_PHOTO_UPLOAD_SESSION = gql`
+  mutation DiscardPhotoUploadSession($sessionToken: String!) {
+    discardPhotoUploadSession(sessionToken: $sessionToken)
+  }
+`;
+
 

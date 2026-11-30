@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
-import { X, Store, ShoppingBag, Plus, RefreshCw } from 'lucide-react';
-import { ADD_REPAIR_PART, GET_SUPPLIERS, GET_PRODUCTS } from '../../../api/graphql';
+import { X, Store, ShoppingBag, Plus, RefreshCw, Lock } from 'lucide-react';
+import { ADD_REPAIR_PART, GET_SUPPLIERS, GET_PRODUCTS, GET_CURRENT_CASH_SESSION } from '../../../api/graphql';
 import { SupplierModal } from './SupplierModal';
 
 interface AddLineItemModalProps {
@@ -34,6 +34,10 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
 
   const { data: suppliersData, refetch: refetchSuppliers } = useQuery<any>(GET_SUPPLIERS);
   const { data: productsData } = useQuery<any>(GET_PRODUCTS);
+  const { data: sessionData } = useQuery<any>(GET_CURRENT_CASH_SESSION, {
+    fetchPolicy: 'cache-and-network'
+  });
+  const isCajaOpen = sessionData?.currentCashSession && sessionData.currentCashSession.status === 'ABIERTA';
 
   const [addPartMutation, { loading }] = useMutation<any>(ADD_REPAIR_PART, {
     onCompleted: () => {
@@ -72,6 +76,11 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+
+    if ((sourceType === 'EXTERNAL' || Number(cost) > 0) && !isCajaOpen) {
+      setErrorMsg('Operación bloqueada: La caja diaria se encuentra CERRADA. Debe realizar la Apertura de Caja antes de comprar repuestos o realizar salidas de dinero.');
+      return;
+    }
 
     if (!name.trim()) {
       setErrorMsg('Ingresa una descripción para el repuesto o servicio.');
@@ -277,19 +286,38 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
             </div>
           </div>
 
+          {/* Alerta si compra externa con caja cerrada */}
+          {!isCajaOpen && (sourceType === 'EXTERNAL' || Number(cost) > 0) && (
+            <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl flex items-center gap-2 text-red-400 text-xs">
+              <Lock size={16} className="shrink-0" />
+              <span>Caja Cerrada: Para comprar repuestos o realizar salidas de dinero, debe abrir la caja primero.</span>
+            </div>
+          )}
+
           {/* Botón Submit */}
           <div className="pt-2">
             <button
               type="submit"
-              disabled={loading}
-              className="w-full py-3 bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] font-extrabold rounded-xl shadow-lg shadow-[#00E5FF]/20 flex items-center justify-center gap-2 cursor-pointer transition-all text-xs disabled:opacity-50"
+              disabled={loading || (!isCajaOpen && (sourceType === 'EXTERNAL' || Number(cost) > 0))}
+              className={`w-full py-3 font-extrabold rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all text-xs ${
+                !isCajaOpen && (sourceType === 'EXTERNAL' || Number(cost) > 0)
+                  ? 'bg-red-500/20 text-red-400 border border-red-500/30 cursor-not-allowed opacity-60'
+                  : 'bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] shadow-[#00E5FF]/20 cursor-pointer disabled:opacity-50'
+              }`}
             >
               {loading ? (
                 <RefreshCw size={14} className="animate-spin" />
+              ) : !isCajaOpen && (sourceType === 'EXTERNAL' || Number(cost) > 0) ? (
+                <>
+                  <Lock size={15} />
+                  Caja Cerrada - Compra Bloqueada
+                </>
               ) : (
-                <Plus size={16} />
+                <>
+                  <Plus size={16} />
+                  Agregar a la Orden de Servicio
+                </>
               )}
-              Agregar a la Orden de Servicio
             </button>
           </div>
 

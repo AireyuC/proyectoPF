@@ -19,6 +19,8 @@ import {
   ChevronRight
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useQuery } from '@apollo/client/react';
+import { GET_CURRENT_CASH_SESSION } from '../../api/graphql';
 
 const MainLayout: React.FC = () => {
   const location = useLocation();
@@ -27,6 +29,14 @@ const MainLayout: React.FC = () => {
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     return localStorage.getItem('phonefix_sidebar_collapsed') === 'true';
   });
+
+  // Estado de Caja Diaria en tiempo real (polling cada 15 segundos)
+  const { data: sessionData } = useQuery<any>(GET_CURRENT_CASH_SESSION, {
+    pollInterval: 15000,
+    fetchPolicy: 'cache-and-network'
+  });
+  const currentSession = sessionData?.currentCashSession;
+  const isCajaOpen = currentSession && currentSession.status === 'ABIERTA';
 
   const toggleSidebar = () => {
     setIsCollapsed(prev => {
@@ -77,7 +87,7 @@ const MainLayout: React.FC = () => {
       path: '/contabilidad', 
       label: 'Libro Contable', 
       icon: <BookOpen size={20} />, 
-      permission: 'caja.movimientos.ver' 
+      permission: 'seguridad.usuarios.ver' 
     },
     { 
       path: '/clientes', 
@@ -303,6 +313,25 @@ const MainLayout: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-3">
+            {/* Indicador de Estado de Caja Diaria */}
+            <Link
+              to="/caja"
+              className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border ${
+                isCajaOpen
+                  ? 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/30 hover:bg-[#10B981]/20'
+                  : 'bg-red-500/15 text-red-400 border-red-500/30 hover:bg-red-500/25 animate-pulse'
+              }`}
+              title={isCajaOpen ? "Caja Diaria Abierta - Ver arqueo" : "Caja Diaria Cerrada - Clic para abrir"}
+            >
+              <span className={`w-2 h-2 rounded-full ${isCajaOpen ? 'bg-[#10B981]' : 'bg-red-500'}`} />
+              <span className="hidden sm:inline">
+                {isCajaOpen ? `Caja Abierta (Bs. ${Number(currentSession.initialCash).toFixed(0)})` : 'Caja Cerrada'}
+              </span>
+              <span className="sm:hidden">
+                {isCajaOpen ? 'Caja OK' : 'Cerrada'}
+              </span>
+            </Link>
+
             <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#131926] border border-[#1E293B] text-xs text-[#94A3B8]">
               <Activity size={14} className="text-[#00E5FF] animate-pulse" />
               <span>Bolivia (BOB) • Montero</span>

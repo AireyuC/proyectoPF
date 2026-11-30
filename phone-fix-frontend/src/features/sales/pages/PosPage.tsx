@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { 
   Search, 
@@ -11,11 +12,16 @@ import {
   Sparkles,
   CheckCircle2,
   RefreshCw,
-  Package
+  Package,
+  Lock,
+  KeyRound,
+  Eye,
+  ShieldAlert
 } from 'lucide-react';
-import { GET_PRODUCTS, CREATE_SALE } from '../../../api/graphql';
+import { GET_PRODUCTS, CREATE_SALE, GET_CURRENT_CASH_SESSION } from '../../../api/graphql';
 import { formatMoney } from '../../../utils/format';
 import { Can } from '../../../components/auth/Can';
+import { useAuth } from '../../../context/AuthContext';
 
 interface CartItem {
   id: string; // Puede ser 'prod-ID' o 'manual-TIMESTAMP'
@@ -29,6 +35,10 @@ interface CartItem {
 }
 
 export const PosPage: React.FC = () => {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN' || (user as any)?.isSuperuser;
+  const [adminViewOnlyMode, setAdminViewOnlyMode] = useState(false);
+
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -55,6 +65,11 @@ export const PosPage: React.FC = () => {
       category: selectedCategory === 'ALL' ? null : selectedCategory 
     }
   });
+
+  const { data: sessionData, loading: loadingSession } = useQuery<any>(GET_CURRENT_CASH_SESSION, {
+    fetchPolicy: 'cache-and-network'
+  });
+  const isCajaOpen = sessionData?.currentCashSession && sessionData.currentCashSession.status === 'ABIERTA';
 
   const [createSaleMutation, { loading: creatingSale }] = useMutation<any>(CREATE_SALE);
 
@@ -122,6 +137,10 @@ export const PosPage: React.FC = () => {
   };
 
   const handleOpenCheckout = () => {
+    if (!isCajaOpen || adminViewOnlyMode) {
+      alert('Operación bloqueada: La caja diaria se encuentra CERRADA o en Modo Consulta. Debe realizar la Apertura de Caja antes de cobrar ventas.');
+      return;
+    }
     setPayCash(totalAmount);
     setPayQr(0);
     setCashReceived(totalAmount);
@@ -132,6 +151,11 @@ export const PosPage: React.FC = () => {
   const handleProcessSale = async (e: React.FormEvent) => {
     e.preventDefault();
     setCheckoutError('');
+
+    if (!isCajaOpen || adminViewOnlyMode) {
+      setCheckoutError('Operación bloqueada: La caja se encuentra CERRADA o en Modo Consulta. Realice la apertura de caja para procesar cobros.');
+      return;
+    }
 
     const cash = Number(payCash || 0);
     const qr = Number(payQr || 0);
@@ -175,7 +199,89 @@ export const PosPage: React.FC = () => {
   const changeDue = Math.max(0, Number(cashReceived || 0) - Number(payCash || 0));
 
   return (
-    <div className="max-w-7xl mx-auto flex flex-col lg:flex-row gap-6 h-full min-h-0">
+    <div className="max-w-7xl mx-auto flex flex-col gap-4 h-full min-h-0">
+      
+      {/* Modal Flotante de Caja Cerrada con Fondo Difuminado */}
+      {!loadingSession && !isCajaOpen && !adminViewOnlyMode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fade-in">
+          <div className="bg-[#0D121F] border border-red-500/40 rounded-3xl p-6 md:p-8 max-w-lg w-full text-center space-y-6 shadow-2xl shadow-red-950/40">
+            <div className="w-16 h-16 rounded-2xl bg-red-500/20 text-red-400 border border-red-500/30 flex items-center justify-center mx-auto shadow-lg shadow-red-500/20">
+              <Lock size={32} className="animate-pulse" />
+            </div>
+
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/30 text-xs font-bold uppercase tracking-wider">
+                <ShieldAlert size={14} />
+                Acceso Restringido • Caja Cerrada
+              </div>
+              <h3 className="text-2xl font-extrabold text-white">Ventas Mostrador Deshabilitadas</h3>
+              <p className="text-xs text-[#94A3B8] leading-relaxed max-w-md mx-auto">
+                No es posible registrar cobros ni emitir notas de venta porque la caja diaria se encuentra <b>CERRADA</b>. Se requiere realizar la Apertura de Caja para habilitar transacciones.
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-2 border-t border-[#1E293B]">
+              <Link
+                to="/caja"
+                className="w-full sm:w-auto px-6 py-3 bg-gradient-to-r from-red-500 to-rose-600 hover:from-red-600 hover:to-rose-700 text-white font-extrabold rounded-xl text-xs flex items-center justify-center gap-2 shadow-lg shadow-red-500/25 transition-all cursor-pointer"
+              >
+                <KeyRound size={16} />
+                Realizar Apertura de Caja
+              </Link>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setAdminViewOnlyMode(true)}
+                  className="w-full sm:w-auto px-5 py-3 bg-[#131926] hover:bg-[#1E293B] text-[#00E5FF] border border-[#00E5FF]/40 font-bold rounded-xl text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md"
+                >
+                  <Eye size={16} />
+                  Habilitar Modo Consulta (Solo Lectura)
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Banner de Modo Consulta Activo para Administrador */}
+      {adminViewOnlyMode && !isCajaOpen && (
+        <div className="p-4 bg-gradient-to-r from-amber-500/15 via-[#131926] to-[#0D121F] border border-amber-500/40 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-amber-200 shadow-lg shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="p-2.5 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/30">
+              <Eye size={20} />
+            </div>
+            <div>
+              <h5 className="text-xs font-bold text-white flex items-center gap-2">
+                <span>Modo Consulta Activo (Administrador)</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 font-bold uppercase tracking-wider">
+                  Solo Lectura
+                </span>
+              </h5>
+              <p className="text-[11px] text-amber-300/80">
+                La caja diaria está cerrada. Puede consultar el inventario, productos y precios, pero no podrá procesar ventas ni cobros.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setAdminViewOnlyMode(false)}
+              className="px-3.5 py-2 bg-[#131926] hover:bg-[#1E293B] text-amber-300 border border-amber-500/30 font-semibold rounded-xl text-xs cursor-pointer transition-all"
+            >
+              Salir de Modo Consulta
+            </button>
+            <Link
+              to="/caja"
+              className="px-4 py-2 bg-gradient-to-r from-red-500 to-rose-600 hover:from-red-600 text-white font-extrabold rounded-xl text-xs flex items-center gap-1.5 shadow-md"
+            >
+              <KeyRound size={14} />
+              Abrir Caja
+            </Link>
+          </div>
+        </div>
+      )}
+
+      <div className="flex flex-col lg:flex-row gap-6 flex-1 min-h-0">
       
       {/* ======================================================== */}
       {/* SECCIÓN IZQUIERDA: CATÁLOGO DE PRODUCTOS */}
@@ -363,14 +469,28 @@ export const PosPage: React.FC = () => {
 
           <button
             onClick={handleOpenCheckout}
-            disabled={cart.length === 0}
-            className="w-full py-3.5 bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] font-extrabold rounded-xl shadow-lg shadow-[#00E5FF]/20 flex items-center justify-center gap-2 cursor-pointer transition-all text-sm disabled:opacity-40"
+            disabled={cart.length === 0 || !isCajaOpen}
+            className={`w-full py-3.5 font-extrabold rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all text-sm ${
+              !isCajaOpen
+                ? 'bg-red-500/20 text-red-400 border border-red-500/30 cursor-not-allowed opacity-60'
+                : 'bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] shadow-[#00E5FF]/20 cursor-pointer disabled:opacity-40'
+            }`}
           >
-            <DollarSign size={18} />
-            Cobrar Venta
+            {!isCajaOpen ? (
+              <>
+                <Lock size={16} />
+                Caja Cerrada - Cobro Bloqueado
+              </>
+            ) : (
+              <>
+                <DollarSign size={18} />
+                Cobrar Venta
+              </>
+            )}
           </button>
         </div>
 
+      </div>
       </div>
 
       {/* ======================================================== */}

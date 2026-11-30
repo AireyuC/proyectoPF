@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useMutation } from '@apollo/client/react';
+import { useMutation, useQuery } from '@apollo/client/react';
 import { 
   Smartphone, 
   MessageCircle, 
@@ -23,13 +23,15 @@ import {
 } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import { AddLineItemModal } from './AddLineItemModal';
+import { DevicePhotoInspection } from '../../reception/components/DevicePhotoInspection';
 import { 
   UPDATE_REPAIR_STATUS, 
   DELIVER_REPAIR_ORDER, 
   REFUND_REPAIR_DEPOSIT, 
   DECLARE_REPAIR_ABANDONMENT,
   UPDATE_REPAIR_QUOTE,
-  GENERATE_REPAIR_INVOICE
+  GENERATE_REPAIR_INVOICE,
+  GET_CURRENT_CASH_SESSION
 } from '../../../api/graphql';
 import { formatMoney, createWhatsAppLink } from '../../../utils/format';
 import { Can } from '../../../components/auth/Can';
@@ -83,6 +85,12 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   const [refundCash, setRefundCash] = useState<number | ''>(order?.depositCash || 0);
   const [refundMethod, setRefundMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
   const [refundReason, setRefundReason] = useState('');
+
+  // Estado de Caja Diaria
+  const { data: sessionData } = useQuery<any>(GET_CURRENT_CASH_SESSION, {
+    fetchPolicy: 'cache-and-network'
+  });
+  const isCajaOpen = sessionData?.currentCashSession && sessionData.currentCashSession.status === 'ABIERTA';
 
   // Mutaciones
   const [updateStatusMutation] = useMutation<any>(UPDATE_REPAIR_STATUS);
@@ -238,6 +246,12 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   };
 
   const handleDeliver = async (isFixed: boolean) => {
+    const finalAmount = Number(finalCash || 0) + Number(finalQr || 0);
+    if (finalAmount > 0 && !isCajaOpen) {
+      alert('Operación bloqueada: La caja diaria se encuentra CERRADA. Debe realizar la Apertura de Caja antes de cobrar el saldo de la reparación.');
+      return;
+    }
+
     await deliverMutation({
       variables: {
         ticketNumber: order.ticketNumber,
@@ -253,6 +267,11 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   };
 
   const handleRefund = async () => {
+    if (Number(refundCash || 0) > 0 && !isCajaOpen) {
+      alert('Operación bloqueada: La caja diaria se encuentra CERRADA. Debe realizar la Apertura de Caja antes de devolver señas.');
+      return;
+    }
+
     await refundMutation({
       variables: {
         ticketNumber: order.ticketNumber,
@@ -609,6 +628,16 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                         )}
                       </div>
 
+                      {/* Inspección Fotográfica de 6 Lados */}
+                      <div className="p-3.5 bg-[#0D121F] rounded-xl border border-cyan-500/20 space-y-2">
+                        <DevicePhotoInspection
+                          ticketNumber={order.ticketNumber}
+                          existingPhotos={order.photos || order.device?.photos || []}
+                          readOnly={false}
+                          onPhotoUploaded={onRefresh}
+                        />
+                      </div>
+
                       {/* Finanzas de Recepción */}
                       <div className="p-3.5 bg-[#0D121F] rounded-xl border border-[#1E293B] space-y-2">
                         <span className="text-[#94A3B8] font-bold text-[10px] uppercase tracking-wider block flex items-center gap-1">
@@ -789,6 +818,16 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                                 {order.issueDescription}
                               </p>
                             )}
+                          </div>
+
+                          {/* Fotos de Inspección en Split View */}
+                          <div className="p-2 bg-[#0D121F] rounded-xl border border-cyan-500/20 space-y-1">
+                            <DevicePhotoInspection
+                              ticketNumber={order.ticketNumber}
+                              existingPhotos={order.photos || order.device?.photos || []}
+                              readOnly={false}
+                              onPhotoUploaded={onRefresh}
+                            />
                           </div>
 
                           {/* Finanzas Iniciales */}
@@ -1240,6 +1279,15 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                     <span className="font-mono text-cyan-400 font-bold">{order.device?.passcode || 'Sin código'}</span>
                   </div>
                 </div>
+
+                {/* Inspección Fotográfica de 6 Lados (Solo Lectura) */}
+                <div className="pt-3 border-t border-slate-800">
+                  <DevicePhotoInspection
+                    ticketNumber={order.ticketNumber}
+                    existingPhotos={order.photos || order.device?.photos || []}
+                    readOnly={true}
+                  />
+                </div>
               </div>
             )}
 
@@ -1446,7 +1494,15 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
             </div>
 
             {!isOrderClosed ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="space-y-4">
+                {!isCajaOpen && (
+                  <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl flex items-center gap-2 text-red-400 text-xs">
+                    <Lock size={16} className="shrink-0" />
+                    <span>Caja Diaria Cerrada: No se pueden procesar cobros de saldo ni devoluciones de seña hasta abrir la caja.</span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 
                 {/* Opción A: Entregar Reparado */}
                 <div className="p-5 rounded-2xl bg-[#131926] border border-[#1E293B] space-y-4">
@@ -1594,6 +1650,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                   </button>
                 </div>
 
+              </div>
               </div>
             ) : (
               <div className="p-8 rounded-2xl bg-[#0D121F] border border-slate-800 text-center space-y-2">

@@ -1,0 +1,22 @@
+{
+  "lanIp": "192.168.0.117",
+  "port": 5173,
+  "updatedAt": "2026-11-26T21:05:04.260Z",
+  "availableIps": [
+    {
+      "name": "Wi-Fi (Recomendado)",
+      "ip": "192.168.0.117",
+      "isWifi": true
+    },
+    {
+      "name": "Ethernet 4",
+      "ip": "192.168.56.1",
+      "isWifi": false
+    },
+    {
+      "name": "vEthernet (WSL (Hyper-V firewall))",
+      "ip": "172.24.80.1",
+      "isWifi": false
+    }
+  ]
+}
