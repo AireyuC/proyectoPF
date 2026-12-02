@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { 
   Wrench, 
@@ -30,11 +30,50 @@ const MainLayout: React.FC = () => {
     return localStorage.getItem('phonefix_sidebar_collapsed') === 'true';
   });
 
-  // Estado de Caja Diaria en tiempo real (polling cada 15 segundos)
-  const { data: sessionData } = useQuery<any>(GET_CURRENT_CASH_SESSION, {
-    pollInterval: 15000,
+  // Control inteligente de visibilidad para evitar polling innecesario en los logs de Docker
+  const [isPageActive, setIsPageActive] = useState<boolean>(() => {
+    if (typeof document === 'undefined') return true;
+    return document.visibilityState === 'visible';
+  });
+  const lastRefetchAtRef = useRef<number>(Date.now());
+
+  // Estado de Caja Diaria: solo sondea cada 60s si la pestaña está visible y activa (0 cuando está minimizada/inactiva)
+  const { data: sessionData, refetch: refetchCashSession } = useQuery<any>(GET_CURRENT_CASH_SESSION, {
+    pollInterval: isPageActive ? 60000 : 0,
     fetchPolicy: 'cache-and-network'
   });
+
+  useEffect(() => {
+    const checkActivity = () => {
+      const visible = document.visibilityState === 'visible';
+      const focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+      const active = visible && focused;
+      setIsPageActive(active);
+
+      if (active && Date.now() - lastRefetchAtRef.current > 15000) {
+        lastRefetchAtRef.current = Date.now();
+        refetchCashSession().catch(() => {});
+      }
+    };
+
+    document.addEventListener('visibilitychange', checkActivity);
+    window.addEventListener('focus', checkActivity);
+    window.addEventListener('blur', checkActivity);
+    return () => {
+      document.removeEventListener('visibilitychange', checkActivity);
+      window.removeEventListener('focus', checkActivity);
+      window.removeEventListener('blur', checkActivity);
+    };
+  }, [refetchCashSession]);
+
+  // Refrescar estado de caja al cambiar de módulo si pasaron más de 20s
+  useEffect(() => {
+    if (isPageActive && Date.now() - lastRefetchAtRef.current > 20000) {
+      lastRefetchAtRef.current = Date.now();
+      refetchCashSession().catch(() => {});
+    }
+  }, [location.pathname, isPageActive, refetchCashSession]);
+
   const currentSession = sessionData?.currentCashSession;
   const isCajaOpen = currentSession && currentSession.status === 'ABIERTA';
 

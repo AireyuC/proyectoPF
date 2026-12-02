@@ -135,7 +135,7 @@ export const AccountingLedgerPage: React.FC = () => {
     filteredEntries.forEach((e: any) => {
       const code = e.referenceCode?.trim() || e.id;
       if (!map.has(code)) {
-        const isWorkshop = e.entryType !== 'VENTA_MOSTRADOR';
+        const isWorkshop = !['VENTA_MOSTRADOR', 'GASTO_OPERATIVO_CAJA'].includes(e.entryType);
         map.set(code, {
           ticketCode: code,
           isWorkshop,
@@ -287,7 +287,8 @@ export const AccountingLedgerPage: React.FC = () => {
           e.entryType === 'SEÑA_TALLER' ? 'Seña Inicial Taller' :
           e.entryType === 'ENTREGA_TALLER' ? 'Liquidación Entrega Taller' :
           e.entryType === 'COMPRA_REPUESTO_CASETA' ? 'Compra Repuesto Caseta Externa' :
-          e.entryType === 'DEVOLUCION_SEÑA' ? 'Devolución de Seña' : e.entryType;
+          e.entryType === 'DEVOLUCION_SEÑA' ? 'Devolución de Seña' :
+          e.entryType === 'GASTO_OPERATIVO_CAJA' ? 'Salidas Menores Cierre de Caja' : e.entryType;
 
         return [
           `"${e.id}"`,
@@ -348,6 +349,12 @@ export const AccountingLedgerPage: React.FC = () => {
         return (
           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30 flex items-center gap-1 w-fit">
             <ArrowUpRight size={10} /> Devolución Seña
+          </span>
+        );
+      case 'GASTO_OPERATIVO_CAJA':
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/15 text-orange-300 border border-orange-500/30 flex items-center gap-1 w-fit">
+            <ArrowUpRight size={10} /> Gasto Menor Caja
           </span>
         );
       default:
@@ -514,6 +521,7 @@ export const AccountingLedgerPage: React.FC = () => {
               <option value="ENTREGA_TALLER">Liquidaciones de Taller</option>
               <option value="COMPRA_REPUESTO_CASETA">Compras a Casetas</option>
               <option value="DEVOLUCION_SEÑA">Devoluciones de Señas</option>
+              <option value="GASTO_OPERATIVO_CAJA">Salidas Menores de Caja</option>
             </select>
 
             {/* Filtro por canal (Efectivo vs QR) */}

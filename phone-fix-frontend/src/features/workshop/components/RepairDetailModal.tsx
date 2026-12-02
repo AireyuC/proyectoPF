@@ -19,7 +19,8 @@ import {
   CheckCircle2,
   ShieldAlert,
   Clock,
-  Sparkles
+  Sparkles,
+  Trash2
 } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import { AddLineItemModal } from './AddLineItemModal';
@@ -31,7 +32,8 @@ import {
   DECLARE_REPAIR_ABANDONMENT,
   UPDATE_REPAIR_QUOTE,
   GENERATE_REPAIR_INVOICE,
-  GET_CURRENT_CASH_SESSION
+  GET_CURRENT_CASH_SESSION,
+  REMOVE_REPAIR_PART
 } from '../../../api/graphql';
 import { formatMoney, createWhatsAppLink } from '../../../utils/format';
 import { Can } from '../../../components/auth/Can';
@@ -79,7 +81,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   const [finalCash, setFinalCash] = useState<number | ''>(order?.remainingBalance || 0);
   const [finalQr, setFinalQr] = useState<number | ''>(0);
   const [warrantyChoice, setWarrantyChoice] = useState('3_SEMANAS');
-  const [warrantyNotes] = useState('');
+  const [warrantyNotes, setWarrantyNotes] = useState('');
   
   // Estado de Devolución de seña
   const [refundCash, setRefundCash] = useState<number | ''>(order?.depositCash || 0);
@@ -99,6 +101,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   const [abandonMutation] = useMutation<any>(DECLARE_REPAIR_ABANDONMENT);
   const [updateQuoteMutation, { loading: updatingQuote }] = useMutation<any>(UPDATE_REPAIR_QUOTE);
   const [generateInvoiceMutation, { loading: generatingInvoice }] = useMutation<any>(GENERATE_REPAIR_INVOICE);
+  const [removePartMutation, { loading: removingPart }] = useMutation<any>(REMOVE_REPAIR_PART);
 
   // Fecha mínima para el input de fecha (hoy)
   const todayStr = React.useMemo(() => {
@@ -245,6 +248,21 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
     onRefresh?.();
   };
 
+  const handleRemovePart = async (part: any) => {
+    if (isOrderClosed) return;
+    if (!window.confirm(`¿Eliminar "${part.name}" (${formatMoney(part.cost)}) de esta orden? Si era de almacén con stock controlado, se restaurará la unidad automáticamente.`)) {
+      return;
+    }
+    try {
+      await removePartMutation({
+        variables: { partId: Number(part.id) }
+      });
+      onRefresh?.();
+    } catch (err: any) {
+      alert(err.message || 'No se pudo eliminar el repuesto.');
+    }
+  };
+
   const handleDeliver = async (isFixed: boolean) => {
     const finalAmount = Number(finalCash || 0) + Number(finalQr || 0);
     if (finalAmount > 0 && !isCajaOpen) {
@@ -252,18 +270,22 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       return;
     }
 
-    await deliverMutation({
-      variables: {
-        ticketNumber: order.ticketNumber,
-        finalPaymentCash: Number(finalCash || 0),
-        finalPaymentQr: Number(finalQr || 0),
-        isFixed,
-        warranty: isFixed ? warrantyChoice : 'SIN_GARANTIA',
-        warrantyCustomNotes: warrantyNotes
-      }
-    });
-    onRefresh?.();
-    onClose();
+    try {
+      await deliverMutation({
+        variables: {
+          ticketNumber: order.ticketNumber,
+          finalPaymentCash: Number(finalCash || 0),
+          finalPaymentQr: Number(finalQr || 0),
+          isFixed,
+          warranty: isFixed ? warrantyChoice : 'SIN_GARANTIA',
+          warrantyCustomNotes: warrantyChoice === 'PERSONALIZADO' ? warrantyNotes : null
+        }
+      });
+      onRefresh?.();
+      onClose();
+    } catch (err: any) {
+      alert(err.message || 'Error al registrar la entrega.');
+    }
   };
 
   const handleRefund = async () => {
@@ -272,16 +294,20 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       return;
     }
 
-    await refundMutation({
-      variables: {
-        ticketNumber: order.ticketNumber,
-        refundCash: Number(refundCash || 0),
-        refundMethod: refundMethod,
-        reason: refundReason
-      }
-    });
-    onRefresh?.();
-    onClose();
+    try {
+      await refundMutation({
+        variables: {
+          ticketNumber: order.ticketNumber,
+          refundCash: Number(refundCash || 0),
+          refundMethod: refundMethod,
+          reason: refundReason
+        }
+      });
+      onRefresh?.();
+      onClose();
+    } catch (err: any) {
+      alert(err.message || 'Error al procesar la devolución.');
+    }
   };
 
   const handleAbandon = async () => {
@@ -1352,15 +1378,16 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 <thead className="bg-[#131926] text-[#94A3B8] border-b border-[#1E293B] text-[10px] uppercase tracking-wider">
                   <tr>
                     <th className="p-3">Pieza / Servicio</th>
-                    <th className="p-3">Origen</th>
+                    <th className="p-3">Origen / Canal</th>
                     <th className="p-3">Costo (Caja Chica)</th>
                     <th className="p-3">Precio Cliente</th>
+                    {!isOrderClosed && <th className="p-3 text-right">Acción</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1E293B]">
                   {order.parts?.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="p-6 text-center text-[#64748B]">
+                      <td colSpan={isOrderClosed ? 4 : 5} className="p-6 text-center text-[#64748B]">
                         No hay piezas ni gastos registrados para este equipo.
                       </td>
                     </tr>
@@ -1369,10 +1396,34 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                       <tr key={p.id} className="hover:bg-[#131926]/50">
                         <td className="p-3 font-semibold text-white">{p.name}</td>
                         <td className="p-3 text-[#94A3B8]">
-                          {p.sourceType === 'INTERNAL' ? 'Almacén PhoneFix' : `Caseta (${p.supplierName || 'Externa'})`}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span>{p.sourceType === 'INTERNAL' ? 'Almacén PhoneFix' : `Caseta (${p.supplierName || 'Externa'})`}</span>
+                            {p.sourceType === 'EXTERNAL' && p.cost > 0 && (
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                p.paymentMethod === 'QR'
+                                  ? 'bg-blue-500/15 text-blue-300 border border-blue-500/30'
+                                  : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                              }`}>
+                                {p.paymentMethod === 'QR' ? 'QR' : 'Efectivo'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="p-3 font-mono text-red-400">{formatMoney(p.cost)}</td>
                         <td className="p-3 font-mono font-bold text-[#00E5FF]">{formatMoney(p.price)}</td>
+                        {!isOrderClosed && (
+                          <td className="p-3 text-right">
+                            <button
+                              type="button"
+                              disabled={removingPart}
+                              onClick={() => handleRemovePart(p)}
+                              className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/25 border border-red-500/30 text-red-400 hover:text-red-300 transition cursor-pointer disabled:opacity-40"
+                              title="Eliminar repuesto cargado por error"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -1557,7 +1608,17 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                       <option value="1_MES">1 Mes</option>
                       <option value="3_MESES">3 Meses (Pantallas OLED / Calidad Original)</option>
                       <option value="SIN_GARANTIA">Sin Garantía</option>
+                      <option value="PERSONALIZADO">Personalizada</option>
                     </select>
+                    {warrantyChoice === 'PERSONALIZADO' && (
+                      <input
+                        type="text"
+                        value={warrantyNotes}
+                        onChange={e => setWarrantyNotes(e.target.value)}
+                        placeholder="Especificar condición o plazo de garantía..."
+                        className="w-full mt-2 px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF] text-xs"
+                      />
+                    )}
                   </div>
 
                   <button

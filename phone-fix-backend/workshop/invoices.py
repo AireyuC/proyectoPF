@@ -234,26 +234,47 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
     parts_data = [
         [
             Paragraph("<b>Descripción / Concepto</b>", label_style),
-            Paragraph("<b>Origen / Repuesto</b>", label_style),
-            Paragraph("<b>Subtotal (Bs.)</b>", ParagraphStyle('RLabel', parent=label_style, alignment=2))
+            Paragraph("<b>Detalle Técnico</b>", label_style),
+            Paragraph("<b>Importe (Bs.)</b>", ParagraphStyle('RLabel', parent=label_style, alignment=2))
         ]
     ]
 
-    # Trabajo de mano de obra y servicio
+    # Conciliar Mano de Obra y Repuestos para no duplicar el Presupuesto Total Acordado
+    from decimal import Decimal
     tech_work = order.authorized_work or order.technician_notes or "Servicio de diagnóstico, mantenimiento y reparación"
-    parts_data.append([
-        Paragraph(f"<b>Mano de Obra y Servicio Técnico:</b> {tech_work}", val_style),
-        Paragraph("Servicio Técnico Especializado", val_style),
-        Paragraph(f"Bs. {order.estimated_total:.2f}", ParagraphStyle('RVal', parent=val_style, alignment=2))
-    ])
+    parts_list = list(order.parts.all())
+    parts_price_sum = sum((p.price for p in parts_list), Decimal('0'))
+    est_total = order.estimated_total or Decimal('0')
 
-    for part in order.parts.all():
-        origin = "Almacén PhoneFix" if part.source_type == "INTERNAL" else (part.supplier.name if part.supplier else "Caseta Externa")
+    if not parts_list or parts_price_sum == Decimal('0') or parts_price_sum > est_total:
+        # El presupuesto total cubre el trabajo integral y los repuestos se muestran como incluidos
         parts_data.append([
-            Paragraph(f"• Repuesto: {part.name}", val_style),
-            Paragraph(origin, val_style),
-            Paragraph(f"Bs. {part.price:.2f}", ParagraphStyle('RVal2', parent=val_style, alignment=2))
+            Paragraph(f"<b>Servicio Técnico y Reparación:</b> {tech_work}", val_style),
+            Paragraph("Servicio Especializado", val_style),
+            Paragraph(f"Bs. {est_total:.2f}", ParagraphStyle('RVal', parent=val_style, alignment=2))
         ])
+        for part in parts_list:
+            parts_data.append([
+                Paragraph(f"• Componente / Pieza: {part.name}", val_style),
+                Paragraph("Componente Garantizado", val_style),
+                Paragraph("Incluido", ParagraphStyle('RVal2', parent=val_style, alignment=2, textColor=text_muted))
+            ])
+    else:
+        # El presupuesto total se desglosa limpiamente entre Mano de Obra restante y el precio al cliente de cada pieza
+        labor_amount = est_total - parts_price_sum
+        labor_label = f"Bs. {labor_amount:.2f}" if labor_amount > 0 else "Incluido"
+        parts_data.append([
+            Paragraph(f"<b>Mano de Obra, Instalación y Garantía:</b> {tech_work}", val_style),
+            Paragraph("Servicio Especializado", val_style),
+            Paragraph(labor_label, ParagraphStyle('RVal', parent=val_style, alignment=2))
+        ])
+        for part in parts_list:
+            part_label = f"Bs. {part.price:.2f}" if part.price > 0 else "Incluido"
+            parts_data.append([
+                Paragraph(f"• Componente / Pieza: {part.name}", val_style),
+                Paragraph("Componente Garantizado", val_style),
+                Paragraph(part_label, ParagraphStyle('RVal2', parent=val_style, alignment=2))
+            ])
 
     parts_table = Table(parts_data, colWidths=[4.2 * inch, 2.0 * inch, 1.3 * inch])
     parts_table.setStyle(TableStyle([

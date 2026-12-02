@@ -79,9 +79,17 @@ export const PosPage: React.FC = () => {
   const totalAmount = cart.reduce((acc, item) => acc + (item.price * item.qty), 0);
 
   const addToCart = (prod: any) => {
+    if (prod.isStockManaged && prod.stock <= 0) {
+      alert(`"${prod.name}" tiene control estricto de stock y está agotado (0 unidades disponibles).`);
+      return;
+    }
     setCart(prev => {
       const existing = prev.find(item => item.productId === prod.id);
       if (existing) {
+        if (prod.isStockManaged && existing.qty >= prod.stock) {
+          alert(`Solo quedan ${prod.stock} unidad(es) disponibles de "${prod.name}" en inventario.`);
+          return prev;
+        }
         return prev.map(item => item.productId === prod.id ? { ...item, qty: item.qty + 1 } : item);
       }
       return [
@@ -126,6 +134,13 @@ export const PosPage: React.FC = () => {
   const updateQty = (id: string, delta: number) => {
     setCart(prev => prev.map(item => {
       if (item.id === id) {
+        if (delta > 0 && item.productId) {
+          const prod = products.find((p: any) => p.id === item.productId);
+          if (prod && prod.isStockManaged && item.qty + delta > prod.stock) {
+            alert(`Solo quedan ${prod.stock} unidad(es) disponibles de "${prod.name}".`);
+            return item;
+          }
+        }
         return { ...item, qty: Math.max(1, item.qty + delta) };
       }
       return item;

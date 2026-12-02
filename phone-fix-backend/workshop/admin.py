@@ -9,6 +9,7 @@ class DevicePhotoInline(admin.TabularInline):
 class RepairPartItemInline(admin.TabularInline):
     model = RepairPartItem
     extra = 1
+    readonly_fields = ('created_at',)
 
 @admin.register(Supplier)
 class SupplierAdmin(admin.ModelAdmin):

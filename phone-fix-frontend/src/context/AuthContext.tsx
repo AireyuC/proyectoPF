@@ -62,22 +62,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<UserSession | null>(null);
   const [isInitializing, setIsInitializing] = useState(true);
 
+  // Decodifica de forma segura el payload de un JWT (soporta Base64URL)
+  const decodeJwtPayload = (jwtToken: string): any | null => {
+    try {
+      const parts = jwtToken.split('.');
+      if (parts.length !== 3) return null;
+      const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+      return JSON.parse(atob(padded));
+    } catch {
+      return null;
+    }
+  };
+
+  const isTokenExpired = (jwtToken: string): boolean => {
+    const payload = decodeJwtPayload(jwtToken);
+    if (!payload) return true;
+    if (typeof payload.exp === 'number') {
+      return payload.exp * 1000 <= Date.now();
+    }
+    return false;
+  };
+
   // Decodifica y extrae permisos del token o rol
   const resolvePermissions = (savedToken: string, role: string, initialPerms: string[]): string[] => {
     let perms = [...initialPerms];
 
     // 1. Si no tiene permisos, intentar decodificar desde el payload del JWT
     if (perms.length === 0 && savedToken) {
-      try {
-        const parts = savedToken.split('.');
-        if (parts.length === 3) {
-          const payload = JSON.parse(atob(parts[1]));
-          if (Array.isArray(payload.permissions) && payload.permissions.length > 0) {
-            perms = payload.permissions;
-          }
-        }
-      } catch {
-        // Ignorar error de parsing
+      const payload = decodeJwtPayload(savedToken);
+      if (payload && Array.isArray(payload.permissions) && payload.permissions.length > 0) {
+        perms = payload.permissions;
       }
     }
 
@@ -96,31 +111,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   useEffect(() => {
+    const clearStoredSession = () => {
+      setToken(null);
+      setUser(null);
+      localStorage.removeItem('jwt_token');
+      localStorage.removeItem('user_role');
+      localStorage.removeItem('user_id');
+      localStorage.removeItem('user_perms');
+    };
+
     const savedToken = localStorage.getItem('jwt_token');
     const savedRole = localStorage.getItem('user_role');
     const savedId = localStorage.getItem('user_id');
     const savedPerms = localStorage.getItem('user_perms');
 
     if (savedToken && savedRole && savedId) {
-      let rawPerms: string[] = [];
-      try {
-        rawPerms = savedPerms ? JSON.parse(savedPerms) : [];
-      } catch {
-        rawPerms = [];
+      if (isTokenExpired(savedToken)) {
+        clearStoredSession();
+      } else {
+        let rawPerms: string[] = [];
+        try {
+          rawPerms = savedPerms ? JSON.parse(savedPerms) : [];
+        } catch {
+          rawPerms = [];
+        }
+
+        const resolved = resolvePermissions(savedToken, savedRole, rawPerms);
+
+        // Persistir si se resolvieron permisos nuevos
+        if (resolved.length > rawPerms.length) {
+          localStorage.setItem('user_perms', JSON.stringify(resolved));
+        }
+
+        setToken(savedToken);
+        setUser({ id: Number(savedId), role: savedRole, permissions: resolved });
       }
-
-      const resolved = resolvePermissions(savedToken, savedRole, rawPerms);
-
-      // Persistir si se resolvieron permisos nuevos
-      if (resolved.length > rawPerms.length) {
-        localStorage.setItem('user_perms', JSON.stringify(resolved));
-      }
-
-      setToken(savedToken);
-      setUser({ id: Number(savedId), role: savedRole, permissions: resolved });
     }
     
     setIsInitializing(false);
+
+    const handleExpired = () => {
+      clearStoredSession();
+    };
+    window.addEventListener('phonefix:auth-expired', handleExpired);
+    return () => window.removeEventListener('phonefix:auth-expired', handleExpired);
   }, []);
 
   const login = (newToken: string, userId: number, role: string, permissions: string[] = []) => {

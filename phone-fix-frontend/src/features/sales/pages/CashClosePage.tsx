@@ -74,8 +74,10 @@ export const CashClosePage: React.FC = () => {
   const [closeSessionMutation, { loading: closingSession }] = useMutation<any>(CLOSE_CASH_SESSION);
 
   const summary = drawerData?.activeDrawerSummary;
-  const expectedCash = summary ? summary.expectedDrawerCash : 0;
+  const manualExtraExpenses = Number(expensesCash || 0);
+  const expectedCash = (summary ? summary.expectedDrawerCash : 0) - manualExtraExpenses;
   const expectedQr = summary ? summary.expectedBankQr : 0;
+  const totalQrOutflows = (summary?.todayExpensesQr || 0) + (summary?.todayRefundsQr || 0);
   const counted = Number(actualCash || 0);
   const difference = actualCash !== '' ? counted - expectedCash : 0;
 
@@ -382,7 +384,9 @@ export const CashClosePage: React.FC = () => {
                 {formatMoney(expectedQr)}
               </p>
               <p className="text-[11px] text-[#64748B]">
-                Verificar contra extracto bancario
+                {totalQrOutflows > 0
+                  ? `Salidas QR descontadas: -${formatMoney(totalQrOutflows)}`
+                  : 'Verificar contra extracto bancario'}
               </p>
             </div>
 

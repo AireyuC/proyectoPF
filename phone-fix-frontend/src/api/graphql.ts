@@ -155,7 +155,9 @@ export const GET_REPAIR_ORDERS = gql`
         cost
         price
         isPaid
+        paymentMethod
         supplierName
+        createdAt
       }
       photos {
         id
@@ -226,7 +228,9 @@ export const GET_REPAIR_ORDER = gql`
         cost
         price
         isPaid
+        paymentMethod
         supplierName
+        createdAt
       }
       photos {
         id
@@ -294,6 +298,29 @@ export const ADD_REPAIR_PART = gql`
       price
       paymentMethod
       supplierName
+      createdAt
+    }
+  }
+`;
+
+export const REMOVE_REPAIR_PART = gql`
+  mutation RemoveRepairPart($partId: Int!) {
+    removeRepairPart(partId: $partId) {
+      id
+      ticketNumber
+      costCashOut
+      profit
+      parts {
+        id
+        name
+        sourceType
+        cost
+        price
+        isPaid
+        paymentMethod
+        supplierName
+        createdAt
+      }
     }
   }
 `;
@@ -536,7 +563,9 @@ export const GET_DRAWER_SUMMARY = gql`
       todayRepairsCash
       todayRepairsQr
       todayExpensesCash
+      todayExpensesQr
       todayRefundsCash
+      todayRefundsQr
       expectedDrawerCash
       expectedBankQr
     }
@@ -569,7 +598,10 @@ export const GET_CASH_CLOSES = gql`
       repairsCash
       repairsQr
       expensesCash
+      manualExpensesCash
+      expensesQr
       depositRefundsCash
+      depositRefundsQr
       expectedCash
       actualCash
       difference
@@ -597,7 +629,10 @@ export const GET_CURRENT_CASH_SESSION = gql`
       repairsCash
       repairsQr
       expensesCash
+      manualExpensesCash
+      expensesQr
       depositRefundsCash
+      depositRefundsQr
       expectedCash
       actualCash
       difference
@@ -655,7 +690,10 @@ export const GET_CASH_SESSIONS = gql`
       repairsCash
       repairsQr
       expensesCash
+      manualExpensesCash
+      expensesQr
       depositRefundsCash
+      depositRefundsQr
       expectedCash
       actualCash
       difference

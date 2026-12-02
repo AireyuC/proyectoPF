@@ -2,7 +2,7 @@ import strawberry
 from typing import Optional, List
 from django.db import transaction
 from .models import User, Role, Permission, RolePermission
-from core.auth_graphql import get_user_from_jwt
+from core.auth_graphql import get_user_from_jwt, require_perm
 
 @strawberry.type
 class PermissionType:
@@ -72,20 +72,23 @@ class UserType:
 class StaffQuery:
     @strawberry.field
     def me(self, info: strawberry.Info) -> Optional[UserType]:
-        request = info.context.request
-        u = get_user_from_jwt(request)
+        req = getattr(info.context, 'request', info.context)
+        u = get_user_from_jwt(req)
         return UserType.from_model(u) if u else None
 
     @strawberry.field
-    def users(self) -> List[UserType]:
-        return [UserType.from_model(u) for u in User.objects.all().order_by("username")]
+    def users(self, info: strawberry.Info) -> List[UserType]:
+        require_perm(info, "seguridad.usuarios.ver", "seguridad.usuarios.gestionar")
+        return [UserType.from_model(u) for u in User.objects.select_related('role_ref').all().order_by("username")]
 
     @strawberry.field
-    def roles(self) -> List[RoleType]:
+    def roles(self, info: strawberry.Info) -> List[RoleType]:
+        require_perm(info, "seguridad.usuarios.ver", "seguridad.roles.gestionar")
         return [RoleType.from_model(r) for r in Role.objects.all().order_by("name")]
 
     @strawberry.field
-    def permissions(self) -> List[PermissionType]:
+    def permissions(self, info: strawberry.Info) -> List[PermissionType]:
+        require_perm(info, "seguridad.usuarios.ver", "seguridad.roles.gestionar")
         return [PermissionType.from_model(p) for p in Permission.objects.all().order_by("module", "code")]
 
 @strawberry.type
@@ -93,6 +96,7 @@ class StaffMutation:
     @strawberry.mutation
     def create_user(
         self,
+        info: strawberry.Info,
         username: str,
         password: str,
         first_name: Optional[str] = "",
@@ -100,13 +104,20 @@ class StaffMutation:
         email: Optional[str] = "",
         role_id: Optional[int] = None
     ) -> UserType:
+        require_perm(info, "seguridad.usuarios.gestionar")
+        clean_username = username.strip()
+        if not clean_username:
+            raise ValueError("El nombre de usuario no puede estar vacío.")
+        if User.objects.filter(username__iexact=clean_username).exists():
+            raise ValueError(f"El nombre de usuario '{clean_username}' ya está registrado.")
+
         role = Role.objects.filter(id=role_id).first() if role_id else None
         role_code = "STAFF"
         if role and role.name.upper() in ["ADMIN", "ADMINISTRADOR"]:
             role_code = "ADMIN"
 
         user = User.objects.create_user(
-            username=username,
+            username=clean_username,
             password=password,
             first_name=first_name or "",
             last_name=last_name or "",
@@ -119,12 +130,18 @@ class StaffMutation:
     @strawberry.mutation
     def create_role(
         self,
+        info: strawberry.Info,
         name: str,
         description: Optional[str] = "",
         permission_codes: Optional[List[str]] = None
     ) -> RoleType:
+        require_perm(info, "seguridad.roles.gestionar")
+        clean_name = name.strip()
+        if Role.objects.filter(name__iexact=clean_name).exists():
+            raise ValueError(f"Ya existe un rol llamado '{clean_name}'.")
+
         with transaction.atomic():
-            role = Role.objects.create(name=name, description=description or "")
+            role = Role.objects.create(name=clean_name, description=description or "")
             if permission_codes:
                 perms = Permission.objects.filter(code__in=permission_codes)
                 for p in perms:
@@ -132,13 +149,14 @@ class StaffMutation:
         return RoleType.from_model(role)
 
     @strawberry.mutation
-    def assign_user_role(self, user_id: int, role_id: int) -> Optional[UserType]:
+    def assign_user_role(self, info: strawberry.Info, user_id: int, role_id: int) -> Optional[UserType]:
+        require_perm(info, "seguridad.usuarios.gestionar", "seguridad.roles.gestionar")
         user = User.objects.filter(id=user_id).first()
         role = Role.objects.filter(id=role_id).first()
         if not user or not role:
             return None
         user.role_ref = role
-        if role.name.upper() in ["ADMIN", "ADMINISTRADOR"]:
+        if role.name.upper() in ["ADMIN", "ADMINISTRADOR"] or user.is_superuser:
             user.role = "ADMIN"
         else:
             user.role = "STAFF"
@@ -146,10 +164,13 @@ class StaffMutation:
         return UserType.from_model(user)
 
     @strawberry.mutation
-    def sync_role_permissions(self, role_id: int, permission_codes: List[str]) -> Optional[RoleType]:
+    def sync_role_permissions(self, info: strawberry.Info, role_id: int, permission_codes: List[str]) -> Optional[RoleType]:
+        require_perm(info, "seguridad.roles.gestionar")
         role = Role.objects.filter(id=role_id).first()
         if not role:
             return None
+        if role.is_protected and role.name.upper() in ["ADMIN", "ADMINISTRADOR"]:
+            raise PermissionError("El rol Administrador está protegido y conserva todos los permisos del sistema.")
 
         with transaction.atomic():
             RolePermission.objects.filter(role=role).delete()

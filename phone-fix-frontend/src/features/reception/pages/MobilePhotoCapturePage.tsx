@@ -1,5 +1,5 @@
 // src/features/reception/pages/MobilePhotoCapturePage.tsx
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { GET_PHOTO_UPLOAD_SESSION, UPLOAD_SESSION_PHOTO } from '../../../api/graphql';
@@ -80,14 +80,23 @@ export const MobilePhotoCapturePage: React.FC = () => {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [isSessionFinished, setIsSessionFinished] = useState<boolean>(false);
+  const [isTabVisible, setIsTabVisible] = useState<boolean>(() => {
+    return typeof document === 'undefined' ? true : document.visibilityState === 'visible';
+  });
+
+  useEffect(() => {
+    const onVisChange = () => setIsTabVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => document.removeEventListener('visibilitychange', onVisChange);
+  }, []);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
   const { data, loading, error, refetch } = useQuery(GET_PHOTO_UPLOAD_SESSION, {
     variables: { token: token || '' },
-    skip: !token,
-    pollInterval: 3000,
+    skip: !token || isSessionFinished,
+    pollInterval: (token && isTabVisible && !isSessionFinished) ? 5000 : 0,
   });
 
   const [uploadSessionPhoto] = useMutation(UPLOAD_SESSION_PHOTO);
