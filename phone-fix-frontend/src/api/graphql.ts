@@ -805,6 +805,8 @@ export const GET_PHOTO_UPLOAD_SESSION = gql`
   query GetPhotoUploadSession($token: String!) {
     photoUploadSession(token: $token) {
       token
+      reservedTicketNumber
+      createdByName
       status
       isExpired
       expiresAt
@@ -825,6 +827,8 @@ export const CREATE_PHOTO_UPLOAD_SESSION = gql`
   mutation CreatePhotoUploadSession {
     createPhotoUploadSession {
       token
+      reservedTicketNumber
+      createdByName
       status
       isExpired
       expiresAt
@@ -837,6 +841,30 @@ export const CREATE_PHOTO_UPLOAD_SESSION = gql`
         fileName
         format
       }
+    }
+  }
+`;
+
+export const REOPEN_PHOTO_UPLOAD_SESSION = gql`
+  mutation ReopenPhotoUploadSession($sessionToken: String!) {
+    reopenPhotoUploadSession(sessionToken: $sessionToken) {
+      token
+      reservedTicketNumber
+      status
+      isExpired
+      expiresAt
+    }
+  }
+`;
+
+export const FINISH_PHOTO_UPLOAD_SESSION = gql`
+  mutation FinishPhotoUploadSession($sessionToken: String!) {
+    finishPhotoUploadSession(sessionToken: $sessionToken) {
+      token
+      reservedTicketNumber
+      status
+      isExpired
+      expiresAt
     }
   }
 `;

@@ -18,18 +18,18 @@ import {
   Edit3,
   RotateCcw,
   CameraOff,
-  Trash2,
   ChevronLeft,
-  ChevronRight
+  ChevronRight,
+  Lock
 } from 'lucide-react';
 import {
   GET_PHOTO_UPLOAD_SESSION,
   CREATE_PHOTO_UPLOAD_SESSION,
+  REOPEN_PHOTO_UPLOAD_SESSION,
   UPLOAD_SESSION_PHOTO,
-  UPLOAD_DEVICE_PHOTO,
-  DISCARD_PHOTO_UPLOAD_SESSION
+  UPLOAD_DEVICE_PHOTO
 } from '../../../api/graphql';
-import { compressImageToWebP } from '../../../utils/imageCompression';
+import { compressImageToWebP, exportCanvasToCompressedDataUrl } from '../../../utils/imageCompression';
 import { normalizeMediaUrl } from '../../../utils/network';
 
 export interface DevicePhotoItem {
@@ -90,6 +90,7 @@ export const INSPECTION_SIDES: SideDef[] = [
 
 interface DevicePhotoInspectionProps {
   sessionToken?: string | null;
+  reservedTicketNumber?: string | null;
   onSessionTokenChange?: (token: string | null) => void;
   ticketNumber?: string;
   existingPhotos?: DevicePhotoItem[];
@@ -100,6 +101,7 @@ interface DevicePhotoInspectionProps {
 
 export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
   sessionToken,
+  reservedTicketNumber,
   onSessionTokenChange,
   ticketNumber,
   existingPhotos = [],
@@ -165,18 +167,29 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
 
   // GraphQL
   const [createSessionMutation, { loading: creatingSession }] = useMutation<any>(CREATE_PHOTO_UPLOAD_SESSION);
+  const [reopenSessionMutation, { loading: reopeningSession }] = useMutation<any>(REOPEN_PHOTO_UPLOAD_SESSION);
   const [uploadSessionPhoto] = useMutation<any>(UPLOAD_SESSION_PHOTO);
   const [uploadDevicePhoto] = useMutation<any>(UPLOAD_DEVICE_PHOTO);
-  const [discardSessionMutation, { loading: discardingSession }] = useMutation<any>(DISCARD_PHOTO_UPLOAD_SESSION);
 
-  // Polling inteligente: solo consulta cada 2s cuando el modal de QR está activamente abierto
-  // Esto elimina el bombardeo continuo en los logs de Docker cuando nadie está transfiriendo fotos
+  // Polling inteligente: solo consulta cada 2.5s mientras el modal de QR está esperando al celular externo
+  // En carga individual directa (móvil o PC), pollInterval es 0.
   const { data: sessionData, refetch: refetchSession } = useQuery<any>(GET_PHOTO_UPLOAD_SESSION, {
     variables: { token: sessionToken || '' },
     skip: !sessionToken,
-    pollInterval: (sessionToken && isQrModalOpen) ? 2000 : 0,
+    pollInterval: (sessionToken && isQrModalOpen) ? 2500 : 0,
     fetchPolicy: 'cache-and-network'
   });
+
+  const sessionStatus = sessionData?.photoUploadSession?.status;
+  const effectiveReservedTicket = reservedTicketNumber || sessionData?.photoUploadSession?.reservedTicketNumber;
+
+  // Cerrar automáticamente el Modal QR en la PC y apagar el polling apenas el celular externo pulse "Listo"
+  useEffect(() => {
+    if (isQrModalOpen && sessionStatus === 'LISTO_RECEPCION') {
+      setIsQrModalOpen(false);
+      setPhotoVersion(Date.now());
+    }
+  }, [isQrModalOpen, sessionStatus]);
 
   // Detectar IP de red local automáticamente
   useEffect(() => {
@@ -251,38 +264,30 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
     };
   }, []);
 
-  // Iniciar o Abrir Sesión de QR Móvil
+  // Iniciar o Reabrir Sesión de QR Móvil Bloqueante
   const handleOpenQrModal = async () => {
-    if (!sessionToken && onSessionTokenChange) {
-      try {
+    try {
+      if (sessionToken) {
+        await reopenSessionMutation({ variables: { sessionToken } });
+        await refetchSession({ token: sessionToken });
+      } else if (onSessionTokenChange) {
         const res = await createSessionMutation();
         const newToken = res.data?.createPhotoUploadSession?.token;
         if (newToken) {
           onSessionTokenChange(newToken);
         }
-      } catch (err) {
-        console.error('Error al crear sesión de subida:', err);
       }
+      setIsQrModalOpen(true);
+    } catch (err) {
+      console.error('Error al preparar sesión QR:', err);
+      alert('No se pudo activar el código QR para cámara externa. Verifica tu conexión.');
     }
-    setIsQrModalOpen(true);
   };
 
-  // Descartar fotos tomadas y purgarlas de MinIO
-  const handleDiscardPhotos = async () => {
-    if (!sessionToken) return;
-    if (!window.confirm('¿Deseas descartar y eliminar todas las fotos de inspección de esta sesión? Se borrarán de MinIO permanentemente.')) {
-      return;
-    }
-    try {
-      await discardSessionMutation({ variables: { sessionToken } });
-      if (onSessionTokenChange) {
-        onSessionTokenChange(null);
-      }
-      if (onPhotosCountChange) {
-        onPhotosCountChange(0);
-      }
-    } catch (err) {
-      console.error('Error al descartar sesión de fotos:', err);
+  // Escape de emergencia solo si el teléfono externo quedó sin batería o perdió conexión
+  const handleEmergencyCancelQrWait = () => {
+    if (window.confirm('¿El celular externo tuvo un inconveniente y deseas cerrar la espera del código QR? Las fotos que ya se hayan subido se conservarán en las tarjetas.')) {
+      setIsQrModalOpen(false);
     }
   };
 
@@ -345,13 +350,17 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
     try {
       const video = videoRef.current;
       const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth || 1280;
-      canvas.height = video.videoHeight || 720;
+      const rawW = video.videoWidth || 1280;
+      const rawH = video.videoHeight || 720;
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
+      canvas.width = Math.round(rawW * scale);
+      canvas.height = Math.round(rawH * scale);
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('No se pudo obtener el contexto 2D');
 
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const base64Data = canvas.toDataURL('image/webp', 0.85);
+      const base64Data = exportCanvasToCompressedDataUrl(canvas, 0.78);
 
       if (sessionToken) {
         await uploadSessionPhoto({
@@ -361,7 +370,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
             imageBase64: base64Data
           }
         });
-        await refetchSession();
+        await refetchSession({ token: sessionToken });
       } else if (ticketNumber) {
         await uploadDevicePhoto({
           variables: {
@@ -374,15 +383,17 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
       } else if (onSessionTokenChange) {
         const res = await createSessionMutation();
         const newToken = (res.data as any)?.createPhotoUploadSession?.token;
-        if (newToken) onSessionTokenChange(newToken);
-
-        await uploadSessionPhoto({
-          variables: {
-            sessionToken: newToken,
-            side: webcamSide,
-            imageBase64: base64Data
-          }
-        });
+        if (newToken) {
+          onSessionTokenChange(newToken);
+          await uploadSessionPhoto({
+            variables: {
+              sessionToken: newToken,
+              side: webcamSide,
+              imageBase64: base64Data
+            }
+          });
+          await refetchSession({ token: newToken });
+        }
       }
 
       setPhotoVersion(Date.now());
@@ -438,7 +449,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
     setUploadingSide(sideKey);
 
     try {
-      const compressedBase64 = await compressImageToWebP(file, 1920, 0.82);
+      const compressedBase64 = await compressImageToWebP(file, 1600, 0.78);
 
       if (sessionToken) {
         await uploadSessionPhoto({
@@ -448,7 +459,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
             imageBase64: compressedBase64
           }
         });
-        await refetchSession();
+        await refetchSession({ token: sessionToken });
       } else if (ticketNumber) {
         await uploadDevicePhoto({
           variables: {
@@ -461,15 +472,17 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
       } else if (onSessionTokenChange) {
         const res = await createSessionMutation();
         const newToken = (res.data as any)?.createPhotoUploadSession?.token;
-        if (newToken) onSessionTokenChange(newToken);
-
-        await uploadSessionPhoto({
-          variables: {
-            sessionToken: newToken,
-            side: sideKey,
-            imageBase64: compressedBase64
-          }
-        });
+        if (newToken) {
+          onSessionTokenChange(newToken);
+          await uploadSessionPhoto({
+            variables: {
+              sessionToken: newToken,
+              side: sideKey,
+              imageBase64: compressedBase64
+            }
+          });
+          await refetchSession({ token: newToken });
+        }
       }
 
       setPhotoVersion(Date.now());
@@ -625,31 +638,20 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
                   <span>Usar Cámara de PC</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={handleOpenQrModal}
-                  disabled={creatingSession}
-                  className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-cyan-950/40 transition active:scale-95 cursor-pointer disabled:opacity-50"
-                  title="Vincular con tu teléfono celular mediante código QR"
-                >
-                  <QrCode size={14} />
-                  <span>{creatingSession ? 'Creando...' : 'Escanear con Celular (QR)'}</span>
-                </button>
+                {/* Solo mostrar QR cuando estamos en Recepción con sesión (no en órdenes antiguas de Taller) */}
+                {!ticketNumber && (
+                  <button
+                    type="button"
+                    onClick={handleOpenQrModal}
+                    disabled={creatingSession || reopeningSession}
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-cyan-950/40 transition active:scale-95 cursor-pointer disabled:opacity-50"
+                    title="Vincular con cámara externa mediante código QR"
+                  >
+                    <QrCode size={14} />
+                    <span>{creatingSession || reopeningSession ? 'Activando...' : 'Cámara Externa (QR)'}</span>
+                  </button>
+                )}
               </>
-            )}
-
-            {/* Botón Descartar Fotos (Solo si hay sesión activa con fotos tomadas) */}
-            {sessionToken && capturedCount > 0 && (
-              <button
-                type="button"
-                onClick={handleDiscardPhotos}
-                disabled={discardingSession}
-                className="px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 hover:text-red-300 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 cursor-pointer disabled:opacity-50 shadow-sm"
-                title="Descartar y eliminar permanentemente las fotos tomadas de MinIO"
-              >
-                <Trash2 size={14} className={discardingSession ? 'animate-spin' : ''} />
-                <span>{discardingSession ? 'Descartando...' : 'Descartar Fotos'}</span>
-              </button>
             )}
           </div>
         )}
@@ -879,17 +881,19 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
                   </p>
                 </div>
                 <div className="pt-2 flex items-center justify-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleCloseWebcam();
-                      handleOpenQrModal();
-                    }}
-                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-extrabold text-xs flex items-center gap-2 transition cursor-pointer"
-                  >
-                    <QrCode size={14} />
-                    <span>Usar Código QR Móvil</span>
-                  </button>
+                  {!ticketNumber && !isMobile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleCloseWebcam();
+                        handleOpenQrModal();
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-extrabold text-xs flex items-center gap-2 transition cursor-pointer"
+                    >
+                      <QrCode size={14} />
+                      <span>Usar Código QR Móvil</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleCloseWebcam}
@@ -955,26 +959,20 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
       )}
 
       {/* ======================================================== */}
-      {/* MODAL QR CODE PARA CAPTURA MÓVIL                         */}
+      {/* MODAL QR BLOQUEANTE PARA CÁMARA EXTERNA                  */}
+      {/* (No se cierra hasta que el celular externo pulse Listo)  */}
       {/* ======================================================== */}
       {isQrModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl max-w-md w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95">
-            <button
-              type="button"
-              onClick={() => setIsQrModalOpen(false)}
-              className="absolute top-4 right-4 p-2 rounded-xl bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white transition cursor-pointer"
-            >
-              <X size={16} />
-            </button>
-
-            <div className="text-center space-y-1 mb-5">
-              <div className="inline-flex p-3 rounded-2xl bg-cyan-500/10 text-cyan-400 mb-2 border border-cyan-500/20">
-                <Smartphone size={24} />
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-[#0D121F] border border-[#00E5FF]/40 rounded-2xl max-w-md w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95 glow-cyan-subtle">
+            <div className="text-center space-y-1.5 mb-4">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold">
+                <Lock size={12} />
+                <span>Sincronización Activa{effectiveReservedTicket ? ` • #${effectiveReservedTicket}` : ''}</span>
               </div>
-              <h3 className="text-base font-extrabold text-white">Captura Remota con tu Teléfono</h3>
-              <p className="text-xs text-gray-400">
-                Apunta la cámara de tu celular al código QR para tomar las fotos directamente.
+              <h3 className="text-base font-extrabold text-white pt-1">Captura con Cámara Externa</h3>
+              <p className="text-xs text-gray-400 leading-relaxed">
+                Escanea el código QR con el celular auxiliar, toma las fotografías y presiona <b>"Listo, Enviar Fotos"</b> en el teléfono para cerrar esta ventana automáticamente.
               </p>
             </div>
 
@@ -1105,15 +1103,35 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
                 : '💡 Puedes escanear este código QR con cualquier celular con acceso a internet.'}
             </p>
 
-            {/* Estado de sincronización en tiempo real */}
-            <div className="mt-5 p-3 rounded-xl bg-[#131926] border border-[#1E293B] flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                <span className="text-gray-300 font-medium">Sincronización en vivo:</span>
+            {/* Estado de sincronización en tiempo real de las 6 caras */}
+            <div className="mt-4 p-3 rounded-xl bg-[#131926] border border-[#1E293B] space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+                  <span className="text-gray-200 font-semibold">Esperando al celular externo...</span>
+                </div>
+                <span className="font-bold text-emerald-400 font-mono">
+                  {capturedCount} de 6 fotos
+                </span>
               </div>
-              <span className="font-bold text-emerald-400 font-mono">
-                {capturedCount} de 6 fotos
-              </span>
+              <div className="grid grid-cols-3 gap-1 pt-1">
+                {INSPECTION_SIDES.map(side => {
+                  const hasSide = Boolean(getPhotoForSide(side.key));
+                  return (
+                    <span
+                      key={side.key}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-semibold flex items-center justify-between border ${
+                        hasSide
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          : 'bg-[#0D121F] text-gray-500 border-gray-800'
+                      }`}
+                    >
+                      <span className="truncate">{side.shortLabel}</span>
+                      <span>{hasSide ? '✓' : '•'}</span>
+                    </span>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Copiar Enlace Directo */}
@@ -1134,13 +1152,17 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
               </button>
             </div>
 
-            <div className="mt-5 pt-4 border-t border-[#1E293B] flex items-center justify-end">
+            <div className="mt-4 pt-3 border-t border-[#1E293B] flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-amber-300/90 font-medium">
+                Se cerrará solo al pulsar "Listo" en el celular
+              </span>
               <button
                 type="button"
-                onClick={() => setIsQrModalOpen(false)}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-extrabold text-xs transition cursor-pointer"
+                onClick={handleEmergencyCancelQrWait}
+                className="text-gray-400 hover:text-red-400 underline font-semibold transition cursor-pointer shrink-0"
+                title="Usar únicamente si el celular externo tuvo un fallo o se apagó"
               >
-                Listo, Continuar Recepción
+                Cancelar vínculo QR
               </button>
             </div>
           </div>

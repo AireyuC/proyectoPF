@@ -196,10 +196,19 @@ class RepairPartItem(models.Model):
 class PhotoUploadSession(models.Model):
     class Status(models.TextChoices):
         PENDIENTE = 'PENDIENTE', 'Pendiente'
+        LISTO_RECEPCION = 'LISTO_RECEPCION', 'Fotos Listas para Recepción'
         COMPLETO = 'COMPLETO', 'Completo'
         EXPIRADO = 'EXPIRADO', 'Expirado'
 
     token = models.CharField(max_length=64, unique=True, db_index=True, verbose_name="Token de Sesión Móvil")
+    reserved_ticket_number = models.CharField(
+        max_length=20,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name="Nº de Ticket Reservado"
+    )
     created_by = models.ForeignKey('staff.User', on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Iniciado por")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDIENTE, verbose_name="Estado de Sesión")
     expires_at = models.DateTimeField(verbose_name="Fecha/Hora de Expiración")

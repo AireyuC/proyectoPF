@@ -34,24 +34,24 @@ def discard_single_session(session_token: str) -> bool:
     delete_s3_prefix(prefix)
 
     session.status = PhotoUploadSession.Status.EXPIRADO
+    session.reserved_ticket_number = None
     session.expires_at = timezone.now()
-    session.save(update_fields=['status', 'expires_at'])
+    session.save(update_fields=['status', 'reserved_ticket_number', 'expires_at'])
     return True
 
-def cleanup_orphaned_sessions(max_age_minutes: int = 30) -> dict:
+def cleanup_orphaned_sessions(max_age_minutes: int = 60) -> dict:
     """
-    Límite secundario automático para evitar fotos basura en MinIO:
-    Busca sesiones de fotos que nunca llegaron a emitirse (status=PENDIENTE o EXPIRADO)
-    y que superaron el tiempo de expiración o antigüedad máxima.
-    Elimina los archivos en MinIO y los registros huérfanos en la BD.
+    Límite secundario automático para evitar fotos basura en MinIO y liberar reservas abandonadas:
+    Busca sesiones de recepción/fotos que nunca llegaron a emitirse (status != COMPLETO)
+    y que superaron el tiempo de expiración.
+    Elimina los archivos en MinIO, libera reserved_ticket_number y limpia registros huérfanos.
     """
     now = timezone.now()
     threshold = now - timedelta(minutes=max_age_minutes)
 
     expired_sessions = PhotoUploadSession.objects.filter(
-        Q(status=PhotoUploadSession.Status.PENDIENTE, expires_at__lte=now) |
-        Q(status=PhotoUploadSession.Status.PENDIENTE, created_at__lte=threshold) |
-        Q(status=PhotoUploadSession.Status.EXPIRADO, created_at__lte=threshold)
+        Q(status__in=[PhotoUploadSession.Status.PENDIENTE, PhotoUploadSession.Status.LISTO_RECEPCION], expires_at__lte=now) |
+        Q(status=PhotoUploadSession.Status.EXPIRADO, reserved_ticket_number__isnull=False)
     ).exclude(status=PhotoUploadSession.Status.COMPLETO)
 
     cleaned_sessions = 0
@@ -68,7 +68,8 @@ def cleanup_orphaned_sessions(max_age_minutes: int = 30) -> dict:
         delete_s3_prefix(prefix)
 
         session.status = PhotoUploadSession.Status.EXPIRADO
-        session.save(update_fields=['status'])
+        session.reserved_ticket_number = None
+        session.save(update_fields=['status', 'reserved_ticket_number'])
         cleaned_sessions += 1
 
     return {

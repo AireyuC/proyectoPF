@@ -71,9 +71,46 @@ class DevicePhotoType:
             format=fmt
         )
 
+def _allocate_next_ticket_number(now=None) -> str:
+    """
+    Calcula y reserva el menor correlativo libre del mes (PF-YYMM-XXXX) verificando
+    tanto las órdenes ya emitidas (RepairOrder) como las recepciones paralelas activas (PhotoUploadSession).
+    Debe ejecutarse dentro de transaction.atomic().
+    """
+    if now is None:
+        now = timezone.now()
+    local_now = timezone.localtime(now)
+    prefix = f"PF-{local_now.strftime('%y%m')}"
+
+    used_orders = set(
+        RepairOrder.objects.select_for_update()
+        .filter(ticket_number__startswith=f"{prefix}-")
+        .values_list("ticket_number", flat=True)
+    )
+    used_reservations = set(
+        PhotoUploadSession.objects.select_for_update()
+        .filter(
+            reserved_ticket_number__startswith=f"{prefix}-",
+            status__in=[PhotoUploadSession.Status.PENDIENTE, PhotoUploadSession.Status.LISTO_RECEPCION],
+            expires_at__gt=now,
+        )
+        .values_list("reserved_ticket_number", flat=True)
+    )
+    occupied = used_orders | used_reservations
+
+    seq = 1
+    candidate = f"{prefix}-{seq:04d}"
+    while candidate in occupied:
+        seq += 1
+        candidate = f"{prefix}-{seq:04d}"
+    return candidate
+
+
 @strawberry.type
 class PhotoUploadSessionType:
     token: str
+    reserved_ticket_number: Optional[str]
+    created_by_name: Optional[str]
     status: str
     is_expired: bool
     expires_at: str
@@ -83,6 +120,8 @@ class PhotoUploadSessionType:
     def from_model(cls, s: PhotoUploadSession) -> "PhotoUploadSessionType":
         return cls(
             token=s.token,
+            reserved_ticket_number=s.reserved_ticket_number,
+            created_by_name=s.created_by.username if s.created_by else None,
             status=s.status,
             is_expired=s.is_expired(),
             expires_at=s.expires_at.isoformat() if s.expires_at else "",
@@ -123,7 +162,7 @@ class RepairPartItemType:
     cost: float
     price: float
     is_paid: bool
-    payment_method: str = "EFECTIVO"
+    payment_method: str
     supplier_name: Optional[str]
     product_name: Optional[str]
     created_at: str = ""
@@ -167,7 +206,7 @@ class RepairOrderType:
     deposit_cash: float
     deposit_qr: float
     deposit_refunded: float
-    deposit_refund_method: str = "EFECTIVO"
+    deposit_refund_method: str
     deposit_date: Optional[str]
     final_payment_cash: float
     final_payment_qr: float
@@ -425,29 +464,25 @@ class WorkshopMutation:
                 physical_condition=input.physical_condition
             )
 
-            # Ticket correlativo a prueba de borrados y concurrencia: PF-YYMM-XXXX
             now = timezone.now()
-            local_now = timezone.localtime(now)
-            prefix = f"PF-{local_now.strftime('%y%m')}"
-            last_order = (
-                RepairOrder.objects.select_for_update()
-                .filter(ticket_number__startswith=f"{prefix}-")
-                .order_by("-ticket_number")
-                .first()
-            )
-            if last_order:
-                try:
-                    last_seq = int(last_order.ticket_number.split("-")[-1])
-                except ValueError:
-                    last_seq = RepairOrder.objects.filter(ticket_number__startswith=f"{prefix}-").count()
-                next_seq = last_seq + 1
-            else:
-                next_seq = 1
+            session = None
+            ticket_number = None
 
-            ticket_number = f"{prefix}-{next_seq:04d}"
-            while RepairOrder.objects.filter(ticket_number=ticket_number).exists():
-                next_seq += 1
-                ticket_number = f"{prefix}-{next_seq:04d}"
+            if input.photo_session_token:
+                session = (
+                    PhotoUploadSession.objects.select_for_update()
+                    .filter(token=input.photo_session_token)
+                    .first()
+                )
+                if (
+                    session
+                    and session.reserved_ticket_number
+                    and not RepairOrder.objects.filter(ticket_number=session.reserved_ticket_number).exists()
+                ):
+                    ticket_number = session.reserved_ticket_number
+
+            if not ticket_number:
+                ticket_number = _allocate_next_ticket_number(now)
 
             deposit_cash = Decimal(str(input.deposit_cash))
             deposit_qr = Decimal(str(input.deposit_qr))
@@ -476,14 +511,13 @@ class WorkshopMutation:
                 warranty=RepairOrder.WarrantyPeriod.THREE_WEEKS
             )
 
-            # Si viene un photo_session_token, asociamos las fotos tomadas en esa sesión al nuevo dispositivo
-            if input.photo_session_token:
-                session = PhotoUploadSession.objects.filter(token=input.photo_session_token).first()
-                if session:
-                    session.photos.all().update(device=device)
-                    session.status = PhotoUploadSession.Status.COMPLETO
-                    session.expires_at = timezone.now()
-                    session.save()
+            # Asociar las fotos tomadas en esa sesión al nuevo dispositivo y liberar el campo de reserva temporal
+            if session:
+                session.photos.all().update(device=device)
+                session.status = PhotoUploadSession.Status.COMPLETO
+                session.reserved_ticket_number = None
+                session.expires_at = now
+                session.save(update_fields=['status', 'reserved_ticket_number', 'expires_at'])
 
         return RepairOrderType.from_model(order)
 
@@ -762,24 +796,60 @@ class WorkshopMutation:
 
     @strawberry.mutation
     def create_photo_upload_session(self, info: strawberry.Info) -> PhotoUploadSessionType:
+        """Inicia una sesión de recepción reservando un Nº de Ticket exclusivo para evitar choques paralelos"""
         user = require_auth(info)
-        # Límite secundario automático: purgar sesiones huérfanas/expiradas de MinIO para no tener fotos basura
+        # Limpiar sesiones expiradas previas para liberar sus números de ticket reservados
         try:
-            cleanup_orphaned_sessions(max_age_minutes=30)
+            cleanup_orphaned_sessions(max_age_minutes=60)
         except Exception as e:
             print(f"Aviso en limpieza automática de sesiones huérfanas: {e}")
 
-        session = PhotoUploadSession.objects.create(
-            token=uuid.uuid4().hex,
-            created_by=user,
-            expires_at=timezone.now() + timedelta(minutes=30),
-            status=PhotoUploadSession.Status.PENDIENTE
-        )
+        now = timezone.now()
+        with transaction.atomic():
+            reserved_ticket = _allocate_next_ticket_number(now)
+            session = PhotoUploadSession.objects.create(
+                token=uuid.uuid4().hex,
+                reserved_ticket_number=reserved_ticket,
+                created_by=user,
+                expires_at=now + timedelta(minutes=60),
+                status=PhotoUploadSession.Status.PENDIENTE
+            )
+        return PhotoUploadSessionType.from_model(session)
+
+    @strawberry.mutation
+    def reopen_photo_upload_session(self, info: strawberry.Info, session_token: str) -> PhotoUploadSessionType:
+        """Reactiva el estado PENDIENTE cuando la PC abre el modal QR para esperar confirmación desde cámara externa"""
+        require_auth(info)
+        session = PhotoUploadSession.objects.prefetch_related('photos').filter(token=session_token).first()
+        if not session or session.status == PhotoUploadSession.Status.COMPLETO:
+            raise ValueError("La sesión de recepción no es válida o ya fue emitida.")
+
+        now = timezone.now()
+        with transaction.atomic():
+            if not session.reserved_ticket_number:
+                session.reserved_ticket_number = _allocate_next_ticket_number(now)
+            session.status = PhotoUploadSession.Status.PENDIENTE
+            session.expires_at = now + timedelta(minutes=60)
+            session.save(update_fields=['reserved_ticket_number', 'status', 'expires_at'])
+        return PhotoUploadSessionType.from_model(session)
+
+    @strawberry.mutation
+    def finish_photo_upload_session(self, session_token: str) -> PhotoUploadSessionType:
+        """Llamada desde el celular externo (QR) al presionar 'Listo': destraba y cierra automáticamente el modal QR en la PC"""
+        session = PhotoUploadSession.objects.prefetch_related('photos').filter(token=session_token).first()
+        if not session:
+            raise ValueError("Sesión de captura no encontrada.")
+        if session.status == PhotoUploadSession.Status.COMPLETO or session.is_expired():
+            raise ValueError("La sesión de captura ya fue completada o expiró.")
+
+        session.status = PhotoUploadSession.Status.LISTO_RECEPCION
+        session.expires_at = timezone.now() + timedelta(minutes=60)
+        session.save(update_fields=['status', 'expires_at'])
         return PhotoUploadSessionType.from_model(session)
 
     @strawberry.mutation
     def discard_photo_upload_session(self, info: strawberry.Info, session_token: str) -> bool:
-        """Descarta y elimina físicamente de MinIO las fotos de una sesión que no llegó a emitirse en un ticket"""
+        """Descarta la recepción en curso, libera el ticket reservado y borra las fotos temporales de MinIO"""
         require_auth(info)
         return discard_single_session(session_token)
 
@@ -789,7 +859,7 @@ class WorkshopMutation:
         if not session:
             raise Exception("Sesión de carga no válida o no encontrada")
         if session.status == PhotoUploadSession.Status.COMPLETO or session.is_expired():
-            raise Exception("La sesión de captura ha sido completada o ha expirado. Por favor genera un nuevo código QR")
+            raise Exception("La sesión de captura ha sido completada o ha expirado. Por favor inicia una nueva recepción.")
 
         valid_sides = [choice[0] for choice in DevicePhoto.Side.choices]
         if side not in valid_sides:
@@ -798,9 +868,10 @@ class WorkshopMutation:
         existing = session.photos.filter(side=side).first()
         old_key = existing.s3_key if existing else None
 
-        # Nombre estructurado con ángulo, timestamp y formato
-        timestamp_str = timezone.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"{side.upper()}_{timestamp_str}.webp"
+        now = timezone.now()
+        timestamp_str = now.strftime("%Y%m%d_%H%M%S")
+        ticket_tag = f"{session.reserved_ticket_number}_" if session.reserved_ticket_number else ""
+        filename = f"{ticket_tag}{side.upper()}_{timestamp_str}.webp"
         s3_key = f"inspections/session_{session.token}/{filename}"
         s3_key, _ = upload_base64_photo(image_base64, s3_key)
 
@@ -810,7 +881,7 @@ class WorkshopMutation:
 
         if existing:
             existing.s3_key = s3_key
-            existing.created_at = timezone.now()
+            existing.created_at = now
             existing.save(update_fields=['s3_key', 'created_at'])
             photo = existing
         else:
@@ -819,6 +890,11 @@ class WorkshopMutation:
                 side=side,
                 s3_key=s3_key
             )
+
+        # Renovar vigencia de la sesión en cada foto subida para evitar expiraciones en plena toma
+        session.expires_at = now + timedelta(minutes=60)
+        session.save(update_fields=['expires_at'])
+
         return DevicePhotoType.from_model(photo)
 
     @strawberry.mutation

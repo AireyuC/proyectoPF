@@ -30,7 +30,15 @@ import {
 import { PatternLock } from '../../../components/common/PatternLock';
 import { DevicePhotoInspection } from '../components/DevicePhotoInspection';
 import { DeviceColorSelector } from '../components/DeviceColorSelector';
-import { CREATE_CLIENT, CREATE_REPAIR_ORDER, GET_CLIENTS, GET_CURRENT_CASH_SESSION, DISCARD_PHOTO_UPLOAD_SESSION } from '../../../api/graphql';
+import {
+  CREATE_CLIENT,
+  CREATE_REPAIR_ORDER,
+  GET_CLIENTS,
+  GET_CURRENT_CASH_SESSION,
+  CREATE_PHOTO_UPLOAD_SESSION,
+  GET_PHOTO_UPLOAD_SESSION,
+  DISCARD_PHOTO_UPLOAD_SESSION
+} from '../../../api/graphql';
 import { formatMoney, createWhatsAppLink } from '../../../utils/format';
 import { useAuth } from '../../../context/AuthContext';
 
@@ -250,9 +258,22 @@ export const NewOrderPage: React.FC = () => {
   const [deliveryTime, setDeliveryTime] = useState('');
   const timeInputRef = useRef<HTMLInputElement>(null);
 
-  // Sesión de Fotos de Inspección (6 Lados)
+  // Control de vista de Recepción (Pantalla inicial por botón vs Formulario activo con Ticket Reservado)
+  const [isFormActive, setIsFormActive] = useState<boolean>(false);
+  const [reservedTicketNumber, setReservedTicketNumber] = useState<string | null>(null);
   const [photoSessionToken, setPhotoSessionToken] = useState<string | null>(null);
   const [uploadedPhotosCount, setUploadedPhotosCount] = useState<number>(0);
+  const [restoringToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const raw = sessionStorage.getItem('phonefix_active_reception_session');
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed?.token || null;
+    } catch {
+      return null;
+    }
+  });
 
   // Modo Solo Lectura para Administrador cuando Caja está Cerrada
   const [adminViewOnlyMode, setAdminViewOnlyMode] = useState(false);
@@ -300,25 +321,66 @@ export const NewOrderPage: React.FC = () => {
 
   const [createClientMutation] = useMutation<any>(CREATE_CLIENT);
   const [createOrderMutation, { loading: creatingOrder }] = useMutation<any>(CREATE_REPAIR_ORDER);
-  const [discardPhotoSessionMutation] = useMutation<any>(DISCARD_PHOTO_UPLOAD_SESSION);
+  const [createPhotoSessionMutation, { loading: startingSession }] = useMutation<any>(CREATE_PHOTO_UPLOAD_SESSION);
+  const [discardPhotoSessionMutation, { loading: cancelingSession }] = useMutation<any>(DISCARD_PHOTO_UPLOAD_SESSION);
 
-  // Descartar sesión huérfana previa si la página fue recargada o abandonada sin emitir ticket
-  useEffect(() => {
-    const orphanToken = sessionStorage.getItem('phonefix_reception_photo_session');
-    if (orphanToken) {
-      discardPhotoSessionMutation({ variables: { sessionToken: orphanToken } }).catch(() => {});
-      sessionStorage.removeItem('phonefix_reception_photo_session');
-    }
-  }, [discardPhotoSessionMutation]);
+  // Si el recepcionista recargó la pestaña o navegó temporalmente a otro módulo, restaurar su reserva activa
+  const { data: restoredSessionData } = useQuery<any>(GET_PHOTO_UPLOAD_SESSION, {
+    variables: { token: restoringToken || '' },
+    skip: !restoringToken || Boolean(photoSessionToken) || Boolean(createdOrder),
+    fetchPolicy: 'network-only'
+  });
 
-  // Almacenar el token activo en sessionStorage para detectarlo si se recarga la página
   useEffect(() => {
-    if (photoSessionToken && !createdOrder) {
-      sessionStorage.setItem('phonefix_reception_photo_session', photoSessionToken);
+    if (!restoredSessionData) return;
+    const s = restoredSessionData.photoUploadSession;
+    if (s && !s.isExpired && s.status !== 'COMPLETO' && s.status !== 'EXPIRADO') {
+      setPhotoSessionToken(s.token);
+      setReservedTicketNumber(s.reservedTicketNumber || null);
+      setUploadedPhotosCount(Array.isArray(s.photos) ? s.photos.length : 0);
+      setIsFormActive(true);
     } else {
-      sessionStorage.removeItem('phonefix_reception_photo_session');
+      sessionStorage.removeItem('phonefix_active_reception_session');
     }
-  }, [photoSessionToken, createdOrder]);
+  }, [restoredSessionData]);
+
+  // Persistir reserva activa de esta pestaña en sessionStorage mientras el formulario esté abierto
+  useEffect(() => {
+    if (isFormActive && photoSessionToken && !createdOrder) {
+      sessionStorage.setItem(
+        'phonefix_active_reception_session',
+        JSON.stringify({ token: photoSessionToken, reservedTicket: reservedTicketNumber })
+      );
+    } else if (!isFormActive || createdOrder) {
+      sessionStorage.removeItem('phonefix_active_reception_session');
+    }
+  }, [isFormActive, photoSessionToken, reservedTicketNumber, createdOrder]);
+
+  // Iniciar Nueva Recepción y Reservar Ticket Exclusivo
+  const handleStartNewReception = async () => {
+    setErrorMessage('');
+    if (!isCajaOpen && !adminViewOnlyMode) {
+      return;
+    }
+    if (adminViewOnlyMode && !isCajaOpen) {
+      setIsFormActive(true);
+      setReservedTicketNumber('MODO-CONSULTA');
+      return;
+    }
+
+    try {
+      const res = await createPhotoSessionMutation();
+      const session = res.data?.createPhotoUploadSession;
+      if (session?.token) {
+        setPhotoSessionToken(session.token);
+        setReservedTicketNumber(session.reservedTicketNumber || null);
+        setUploadedPhotosCount(0);
+        setIsFormActive(true);
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'No se pudo iniciar la reserva del ticket de recepción.');
+    }
+  };
 
   // Detección automática de cliente recurrente en base a CI o Celular
   const matchedClient = useMemo(() => {
@@ -554,13 +616,7 @@ export const NewOrderPage: React.FC = () => {
     return Math.max(0, total - paid);
   };
 
-  const handleResetForm = () => {
-    // Si había una sesión de fotos activa y no se llegó a emitir la orden, descartarla en MinIO
-    if (photoSessionToken && !createdOrder) {
-      discardPhotoSessionMutation({ variables: { sessionToken: photoSessionToken } }).catch(() => {});
-    }
-    sessionStorage.removeItem('phonefix_reception_photo_session');
-
+  const clearFormFields = () => {
     setClientName('');
     setClientPhone('');
     setClientCi('');
@@ -585,9 +641,29 @@ export const NewOrderPage: React.FC = () => {
     setDeliveryShift('');
     setDeliveryTime('');
     setPhotoSessionToken(null);
+    setReservedTicketNumber(null);
     setUploadedPhotosCount(0);
-    setCreatedOrder(null);
     setErrorMessage('');
+  };
+
+  const handleCancelReception = async () => {
+    if (!window.confirm('¿Deseas cancelar esta recepción en curso? Se liberará el número de ticket reservado y se eliminarán las fotos temporales tomadas.')) {
+      return;
+    }
+    if (photoSessionToken) {
+      await discardPhotoSessionMutation({ variables: { sessionToken: photoSessionToken } }).catch(() => {});
+    }
+    sessionStorage.removeItem('phonefix_active_reception_session');
+    clearFormFields();
+    setCreatedOrder(null);
+    setIsFormActive(false);
+  };
+
+  const handleResetForm = () => {
+    sessionStorage.removeItem('phonefix_active_reception_session');
+    clearFormFields();
+    setCreatedOrder(null);
+    setIsFormActive(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -717,7 +793,9 @@ export const NewOrderPage: React.FC = () => {
       });
 
       // La orden se emitió con éxito: limpiar tracking de sesión temporal para evitar descartes
-      sessionStorage.removeItem('phonefix_reception_photo_session');
+      // Limpiar la reserva temporal tras emitir el pedido exitosamente y volver a cerrar formulario de fondo
+      sessionStorage.removeItem('phonefix_active_reception_session');
+      setIsFormActive(false);
 
       refetchClients();
     } catch (err: any) {
@@ -725,14 +803,16 @@ export const NewOrderPage: React.FC = () => {
     }
   };
 
+  const isLockedOverlay = !loadingCashSession && !isCajaOpen && !adminViewOnlyMode;
+
   return (
-    <div className="max-w-7xl mx-auto space-y-6 relative">
+    <div className={`relative max-w-7xl mx-auto ${isLockedOverlay ? 'min-h-[75vh] overflow-hidden select-none' : 'space-y-6'}`}>
 
       {/* ======================================================== */}
-      {/* MODAL FLOTANTE CENTRADO: CAJA CERRADA (FONDO DIFUMINADO)  */}
+      {/* CAPA DIFUMINADA DE CAJA CERRADA (DEBAJO DEL MENÚ z-40/50) */}
       {/* ======================================================== */}
-      {!loadingCashSession && !isCajaOpen && !adminViewOnlyMode && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fade-in">
+      {isLockedOverlay && (
+        <div className="absolute -inset-4 md:-inset-6 lg:-inset-8 z-30 flex items-center justify-center p-4 bg-[#080B11]/70 backdrop-blur-md animate-fade-in">
           <div className="bg-[#0D121F] border border-red-500/40 rounded-3xl p-6 md:p-8 max-w-lg w-full text-center space-y-6 shadow-2xl shadow-red-950/40">
             <div className="w-16 h-16 rounded-2xl bg-red-500/20 text-red-400 border border-red-500/30 flex items-center justify-center mx-auto shadow-lg shadow-red-500/20">
               <Lock size={32} className="animate-pulse" />
@@ -810,16 +890,37 @@ export const NewOrderPage: React.FC = () => {
         </div>
       )}
 
-      {/* Título de Sección */}
+      {/* Título de Sección y Control de Reserva Activa */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#1E293B]">
         <div>
-          <h2 className="text-2xl font-extrabold text-white tracking-tight">
-            Nueva Recepción de Equipo
-          </h2>
-          <p className="text-xs text-[#94A3B8]">
-            Ingreso y emisión de ticket para servicio técnico y cambio de piezas
+          <div className="flex items-center gap-3 flex-wrap">
+            <h2 className="text-2xl font-extrabold text-white tracking-tight">
+              Recepción de Equipos
+            </h2>
+            {isFormActive && reservedTicketNumber && (
+              <span className="px-3 py-1 rounded-full bg-[#00E5FF]/15 border border-[#00E5FF]/40 text-[#00E5FF] font-mono text-xs font-extrabold tracking-wider shadow-sm glow-cyan-subtle">
+                Ticket Reservado: #{reservedTicketNumber}
+              </span>
+            )}
+          </div>
+          <p className="text-xs text-[#94A3B8] mt-0.5">
+            {isFormActive
+              ? 'Completa los datos del cliente, equipo e inspección fotográfica y confirma el pedido al final'
+              : 'Inicia una recepción para reservar un número de ticket exclusivo sin colisiones paralelas'}
           </p>
         </div>
+
+        {isFormActive && (
+          <button
+            type="button"
+            disabled={cancelingSession || creatingOrder}
+            onClick={handleCancelReception}
+            className="px-4 py-2.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 hover:text-red-300 text-xs font-bold flex items-center gap-2 transition cursor-pointer self-start sm:self-auto"
+          >
+            <X size={15} />
+            <span>{cancelingSession ? 'Cancelando...' : 'Cancelar Recepción'}</span>
+          </button>
+        )}
       </div>
 
       {/* Alerta de Error */}
@@ -830,8 +931,69 @@ export const NewOrderPage: React.FC = () => {
         </div>
       )}
 
-      {/* Formulario Principal de 3 Columnas */}
-      <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      {!isFormActive ? (
+        /* ======================================================== */
+        /* VISTA INICIAL LIMPIA: BOTÓN PARA HABILITAR FORMULARIO    */
+        /* ======================================================== */
+        <div className="py-8 md:py-14 flex items-center justify-center">
+          <div className="bg-[#0D121F] border border-[#1E293B] rounded-3xl p-8 md:p-12 max-w-2xl w-full text-center space-y-6 shadow-2xl relative overflow-hidden">
+            <div className="w-20 h-20 rounded-3xl bg-gradient-to-tr from-[#00E5FF]/20 to-blue-600/10 border border-[#00E5FF]/40 text-[#00E5FF] flex items-center justify-center mx-auto glow-cyan-subtle">
+              <Smartphone size={40} />
+            </div>
+
+            <div className="space-y-2 max-w-md mx-auto">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/10 border border-cyan-500/30 text-cyan-300 text-[11px] font-bold uppercase tracking-wider">
+                <Sparkles size={12} />
+                Control de Recepción Paralela
+              </span>
+              <h3 className="text-2xl font-extrabold text-white">
+                Registrar Ingreso de Dispositivo
+              </h3>
+              <p className="text-xs text-[#94A3B8] leading-relaxed">
+                Al presionar el botón se habilitará el formulario y se asignará automáticamente un <b>Nº de Ticket exclusivo</b> para este equipo, manteniendo aisladas sus fotografías y datos hasta confirmar el pedido.
+              </p>
+            </div>
+
+            <div className="pt-2">
+              <button
+                type="button"
+                disabled={startingSession || (!isCajaOpen && !adminViewOnlyMode)}
+                onClick={handleStartNewReception}
+                className="w-full sm:w-auto px-8 py-4 bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.98] text-[#080B11] font-extrabold rounded-2xl text-sm shadow-xl shadow-[#00E5FF]/25 inline-flex items-center justify-center gap-2.5 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {startingSession ? (
+                  <>
+                    <RefreshCw size={18} className="animate-spin" />
+                    <span>Reservando Ticket...</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus size={20} strokeWidth={2.5} />
+                    <span>Añadir Dispositivo / Iniciar Recepción</span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            <div className="pt-4 border-t border-[#1E293B]/70 grid grid-cols-1 sm:grid-cols-3 gap-3 text-[11px] text-[#94A3B8]">
+              <div className="p-2.5 rounded-xl bg-[#131926]/80 border border-[#1E293B]">
+                <strong className="text-white block">1. Reserva de Ticket</strong>
+                <span>Sin choques entre usuarios</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#131926]/80 border border-[#1E293B]">
+                <strong className="text-white block">2. Ficha & 6 Fotos</strong>
+                <span>Cámara directa o QR externo</span>
+              </div>
+              <div className="p-2.5 rounded-xl bg-[#131926]/80 border border-[#1E293B]">
+                <strong className="text-white block">3. Confirmar Pedido</strong>
+                <span>Guardado único y WhatsApp</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Formulario Principal de 3 Columnas */
+        <form onSubmit={handleSubmit} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
 
         {/* ======================================================== */}
         {/* COLUMNA 1: DATOS DEL CLIENTE Y DISPOSITIVO DEL CLIENTE  */}
@@ -1826,45 +1988,6 @@ export const NewOrderPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Botón de Emisión */}
-          <div className="pt-4 border-t border-[#1E293B] space-y-2">
-            {uploadedPhotosCount === 0 && (
-              <p className="text-[11px] text-amber-400/90 text-center flex items-center justify-center gap-1.5">
-                <ShieldAlert size={13} />
-                Se requiere al menos 1 foto de inspección para emitir la orden
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={creatingOrder || !isCajaOpen || adminViewOnlyMode}
-              className={`w-full py-4 font-extrabold rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all text-sm ${
-                !isCajaOpen || adminViewOnlyMode
-                  ? 'bg-red-500/20 text-red-400 border border-red-500/30 cursor-not-allowed opacity-60'
-                  : 'bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] shadow-[#00E5FF]/20 cursor-pointer disabled:opacity-50'
-              }`}
-            >
-              {creatingOrder ? (
-                <span className="flex items-center gap-2">
-                  <RefreshCw size={16} className="animate-spin" />
-                  Emitiendo Ticket...
-                </span>
-              ) : adminViewOnlyMode ? (
-                <span className="flex items-center gap-2">
-                  <EyeOff size={16} />
-                  Bloqueado en Modo Consulta (Solo Lectura)
-                </span>
-              ) : !isCajaOpen ? (
-                <span className="flex items-center gap-2">
-                  <Lock size={16} />
-                  Caja Cerrada - Recepción Bloqueada
-                </span>
-              ) : (
-                <span>Emitir Orden & Imprimir Ticket</span>
-              )}
-            </button>
-          </div>
-
         </div>
 
         {/* ======================================================== */}
@@ -1873,12 +1996,87 @@ export const NewOrderPage: React.FC = () => {
         <div className="col-span-1 lg:col-span-3 bg-[#0D121F] border border-[#1E293B] rounded-2xl p-5 md:p-6 shadow-xl">
           <DevicePhotoInspection
             sessionToken={photoSessionToken}
+            reservedTicketNumber={reservedTicketNumber}
             onSessionTokenChange={setPhotoSessionToken}
             onPhotosCountChange={setUploadedPhotosCount}
+            readOnly={adminViewOnlyMode && !isCajaOpen}
           />
         </div>
 
+        {/* ======================================================== */}
+        {/* BARRA FINAL DE CONFIRMACIÓN Y ENVÍO A BASE DE DATOS      */}
+        {/* ======================================================== */}
+        <div className="col-span-1 lg:col-span-3 bg-[#0D121F] border border-[#00E5FF]/30 rounded-2xl p-5 md:p-6 shadow-xl flex flex-col sm:flex-row items-center justify-between gap-4 glow-cyan-subtle">
+          <div className="space-y-1 text-center sm:text-left">
+            <div className="flex items-center justify-center sm:justify-start gap-2">
+              <span className="text-xs font-extrabold text-white uppercase tracking-wider">
+                Confirmación del Pedido
+              </span>
+              {reservedTicketNumber && (
+                <span className="px-2.5 py-0.5 rounded-md bg-[#00E5FF]/15 text-[#00E5FF] font-mono text-xs font-bold border border-[#00E5FF]/30">
+                  #{reservedTicketNumber}
+                </span>
+              )}
+            </div>
+            {uploadedPhotosCount === 0 ? (
+              <p className="text-xs text-amber-400 flex items-center justify-center sm:justify-start gap-1.5">
+                <ShieldAlert size={14} />
+                <span>Falta cargar al menos 1 fotografía de inspección antes de confirmar.</span>
+              </p>
+            ) : (
+              <p className="text-xs text-emerald-400 flex items-center justify-center sm:justify-start gap-1.5">
+                <CheckCircle2 size={14} />
+                <span>{uploadedPhotosCount} de 6 fotos listas • Verifica los datos y presiona Aceptar para guardar la orden.</span>
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-col sm:flex-row items-center gap-3 w-full sm:w-auto">
+            <button
+              type="button"
+              disabled={cancelingSession || creatingOrder}
+              onClick={handleCancelReception}
+              className="w-full sm:w-auto px-5 py-3.5 rounded-xl bg-[#131926] hover:bg-red-500/15 border border-[#1E293B] hover:border-red-500/40 text-[#94A3B8] hover:text-red-300 font-bold text-xs transition cursor-pointer"
+            >
+              Cancelar
+            </button>
+
+            <button
+              type="submit"
+              disabled={creatingOrder || !isCajaOpen || adminViewOnlyMode}
+              className={`w-full sm:w-auto px-8 py-3.5 font-extrabold rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all text-sm ${
+                !isCajaOpen || adminViewOnlyMode
+                  ? 'bg-red-500/20 text-red-400 border border-red-500/30 cursor-not-allowed opacity-60'
+                  : 'bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] shadow-[#00E5FF]/20 cursor-pointer disabled:opacity-50'
+              }`}
+            >
+              {creatingOrder ? (
+                <span className="flex items-center gap-2">
+                  <RefreshCw size={16} className="animate-spin" />
+                  Guardando Pedido...
+                </span>
+              ) : adminViewOnlyMode ? (
+                <span className="flex items-center gap-2">
+                  <EyeOff size={16} />
+                  Bloqueado en Modo Consulta
+                </span>
+              ) : !isCajaOpen ? (
+                <span className="flex items-center gap-2">
+                  <Lock size={16} />
+                  Caja Cerrada
+                </span>
+              ) : (
+                <>
+                  <CheckCircle2 size={18} />
+                  <span>Aceptar y Confirmar Recepción{reservedTicketNumber ? ` (#${reservedTicketNumber})` : ''}</span>
+                </>
+              )}
+            </button>
+          </div>
+        </div>
+
       </form>
+      )}
 
       {/* ======================================================== */}
       {/* MODAL DE ÉXITO CON TICKET Y BOTÓN WHATSAPP */}
@@ -1952,13 +2150,26 @@ export const NewOrderPage: React.FC = () => {
                 Enviar Comprobante por WhatsApp al Cliente
               </a>
 
-              <button
-                type="button"
-                onClick={handleResetForm}
-                className="w-full py-3 bg-[#1E293B] hover:bg-[#334155] text-white font-bold rounded-xl text-xs transition-all cursor-pointer"
-              >
-                Registrar Otra Orden
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleResetForm}
+                  className="w-full py-3 bg-[#1E293B] hover:bg-[#334155] text-white font-bold rounded-xl text-xs transition-all cursor-pointer"
+                >
+                  Volver a Recepción
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    handleResetForm();
+                    await handleStartNewReception();
+                  }}
+                  className="w-full py-3 bg-[#00E5FF]/15 hover:bg-[#00E5FF]/25 border border-[#00E5FF]/40 text-[#00E5FF] font-extrabold rounded-xl text-xs transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  <Plus size={15} />
+                  <span>Añadir Otro Dispositivo</span>
+                </button>
+              </div>
             </div>
 
           </div>

@@ -41,7 +41,7 @@ class LedgerEntryType:
     cash_in: float
     qr_in: float
     cash_out: float
-    qr_out: float = 0.0
+    qr_out: float
     net_amount: float
     user_or_tech: str
     notes: Optional[str] = None

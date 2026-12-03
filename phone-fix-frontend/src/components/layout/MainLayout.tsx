@@ -153,7 +153,7 @@ const MainLayout: React.FC = () => {
       {/* ======================================================== */}
       {/* SIDEBAR DESKTOP */}
       {/* ======================================================== */}
-      <aside className={`hidden md:flex flex-col bg-[#0D121F] border-r border-[#1E293B] select-none transition-all duration-300 ease-in-out ${
+      <aside className={`hidden md:flex flex-col relative z-40 bg-[#0D121F] border-r border-[#1E293B] select-none transition-all duration-300 ease-in-out ${
         isCollapsed ? 'w-20' : 'w-64'
       }`}>
         
@@ -330,7 +330,7 @@ const MainLayout: React.FC = () => {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#080B11]">
         
         {/* Header Superior Glassmorphism */}
-        <header className="h-16 px-4 md:px-8 bg-[#0D121F]/80 backdrop-blur-md border-b border-[#1E293B] flex items-center justify-between shrink-0 z-20">
+        <header className="h-16 px-4 md:px-8 bg-[#0D121F]/80 backdrop-blur-md border-b border-[#1E293B] flex items-center justify-between shrink-0 relative z-40">
           
           <div className="flex items-center gap-3">
             <button
@@ -385,7 +385,7 @@ const MainLayout: React.FC = () => {
         </header>
 
         {/* Contenedor scrolleable con altura 100% controlada */}
-        <main className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 lg:p-8">
+        <main className="relative flex-1 min-h-0 overflow-y-auto p-4 md:p-6 lg:p-8">
           <Outlet />
         </main>
 
