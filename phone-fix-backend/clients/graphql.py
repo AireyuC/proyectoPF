@@ -11,6 +11,7 @@ class ClientType:
     ci: Optional[str]
     phone_primary: str
     phone_reference: Optional[str]
+    address: Optional[str]
     email: Optional[str]
     is_vip: bool
     notes: Optional[str]
@@ -27,6 +28,7 @@ class ClientType:
             ci=c.ci,
             phone_primary=c.phone_primary,
             phone_reference=c.phone_reference,
+            address=getattr(c, 'address', None),
             email=c.email,
             is_vip=c.is_vip,
             notes=c.notes,
@@ -41,6 +43,7 @@ class ClientInput:
     phone_primary: str
     ci: Optional[str] = None
     phone_reference: Optional[str] = None
+    address: Optional[str] = None
     email: Optional[str] = None
     is_vip: bool = False
     notes: Optional[str] = None
@@ -84,6 +87,8 @@ class ClientMutation:
                     existing.phone_primary = clean_phone
                 if input.phone_reference:
                     existing.phone_reference = input.phone_reference.strip()
+                if input.address and input.address.strip():
+                    existing.address = input.address.strip()
                 if input.email:
                     existing.email = input.email.strip()
                 if input.notes:
@@ -104,6 +109,8 @@ class ClientMutation:
                     existing.ci = clean_ci
                 if input.phone_reference:
                     existing.phone_reference = input.phone_reference.strip()
+                if input.address and input.address.strip():
+                    existing.address = input.address.strip()
                 if input.is_vip:
                     existing.is_vip = True
                 existing.save()
@@ -115,6 +122,7 @@ class ClientMutation:
             phone_primary=clean_phone,
             ci=clean_ci,
             phone_reference=input.phone_reference.strip() if input.phone_reference else None,
+            address=input.address.strip() if input.address and input.address.strip() else None,
             email=input.email.strip() if input.email else None,
             is_vip=input.is_vip,
             notes=input.notes.strip() if input.notes else None
@@ -131,6 +139,7 @@ class ClientMutation:
         c.phone_primary = input.phone_primary.strip()
         c.ci = input.ci.strip() if input.ci else None
         c.phone_reference = input.phone_reference.strip() if input.phone_reference else None
+        c.address = input.address.strip() if input.address and input.address.strip() else None
         c.email = input.email.strip() if input.email else None
         c.is_vip = input.is_vip
         c.notes = input.notes.strip() if input.notes else None

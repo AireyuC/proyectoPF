@@ -74,6 +74,7 @@ class RepairOrder(models.Model):
     technician_notes = models.TextField(blank=True, null=True, verbose_name="Diagnóstico técnico / Hallazgos de laboratorio")
     authorized_work = models.TextField(blank=True, null=True, verbose_name="Trabajo autorizado por el cliente")
     tech_observations = models.CharField(max_length=255, blank=True, null=True, verbose_name="Observaciones Técnicas (Ej: Transplante de EPROM)")
+    accessories_notes = models.TextField(blank=True, null=True, verbose_name="Accesorios Adquiridos / Incluidos")
 
     # Garantía (3 semanas por defecto si se repara, corre desde fecha de retiro)
     warranty = models.CharField(max_length=20, choices=WarrantyPeriod.choices, default=WarrantyPeriod.THREE_WEEKS, verbose_name="Garantía")
@@ -119,9 +120,9 @@ class RepairOrder(models.Model):
     # --- Referencias MinIO (S3 Keys) ---
     initial_photo_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Clave MinIO Foto Recepción")
     payment_qr_receipt_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Clave MinIO Comprobante QR")
-    invoice_pdf_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Clave MinIO Comprobante PDF")
-    invoice_number = models.CharField(max_length=50, blank=True, null=True, verbose_name="Nº de Factura / Comprobante")
-    invoice_generated_at = models.DateTimeField(blank=True, null=True, verbose_name="Fecha de Generación de Factura")
+    invoice_pdf_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Clave MinIO Recibo PDF")
+    invoice_number = models.CharField(max_length=50, blank=True, null=True, verbose_name="Nº de Recibo / Orden")
+    invoice_generated_at = models.DateTimeField(blank=True, null=True, verbose_name="Fecha de Generación de Recibo")
 
     delivery_promise_date = models.DateField(blank=True, null=True, verbose_name="Fecha prometida de entrega")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Ingreso")

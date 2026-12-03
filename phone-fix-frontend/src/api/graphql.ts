@@ -25,6 +25,7 @@ export const GET_CLIENTS = gql`
       ci
       phonePrimary
       phoneReference
+      address
       email
       isVip
       notes
@@ -43,6 +44,7 @@ export const CREATE_CLIENT = gql`
       phonePrimary
       ci
       phoneReference
+      address
       email
       isVip
       repairsCount
@@ -120,6 +122,7 @@ export const GET_REPAIR_ORDERS = gql`
       technicianNotes
       authorizedWork
       techObservations
+      accessoriesNotes
       status
       statusDisplay
       warranty
@@ -193,6 +196,7 @@ export const GET_REPAIR_ORDER = gql`
       technicianNotes
       authorizedWork
       techObservations
+      accessoriesNotes
       status
       statusDisplay
       warranty
@@ -258,6 +262,9 @@ export const CREATE_REPAIR_ORDER = gql`
       totalCollected
       remainingBalance
       warranty
+      accessoriesNotes
+      invoiceNumber
+      invoicePdfUrl
     }
   }
 `;
@@ -269,6 +276,7 @@ export const UPDATE_REPAIR_STATUS = gql`
     $technicianNotes: String
     $authorizedWork: String
     $techObservations: String
+    $accessoriesNotes: String
   ) {
     updateRepairStatus(
       ticketNumber: $ticketNumber
@@ -276,6 +284,7 @@ export const UPDATE_REPAIR_STATUS = gql`
       technicianNotes: $technicianNotes
       authorizedWork: $authorizedWork
       techObservations: $techObservations
+      accessoriesNotes: $accessoriesNotes
     ) {
       id
       ticketNumber
@@ -284,6 +293,7 @@ export const UPDATE_REPAIR_STATUS = gql`
       technicianNotes
       authorizedWork
       techObservations
+      accessoriesNotes
     }
   }
 `;
@@ -333,6 +343,7 @@ export const DELIVER_REPAIR_ORDER = gql`
     $isFixed: Boolean!
     $warranty: String
     $warrantyCustomNotes: String
+    $accessoriesNotes: String
   ) {
     deliverRepairOrder(
       ticketNumber: $ticketNumber
@@ -341,6 +352,7 @@ export const DELIVER_REPAIR_ORDER = gql`
       isFixed: $isFixed
       warranty: $warranty
       warrantyCustomNotes: $warrantyCustomNotes
+      accessoriesNotes: $accessoriesNotes
     ) {
       id
       ticketNumber
@@ -352,6 +364,9 @@ export const DELIVER_REPAIR_ORDER = gql`
       remainingBalance
       profit
       deliveredAt
+      accessoriesNotes
+      invoiceNumber
+      invoicePdfUrl
     }
   }
 `;
@@ -365,6 +380,8 @@ export const REFUND_REPAIR_DEPOSIT = gql`
       depositRefunded
       depositRefundMethod
       totalCollected
+      invoiceNumber
+      invoicePdfUrl
     }
   }
 `;
@@ -438,6 +455,7 @@ export const UPDATE_REPAIR_QUOTE = gql`
     $technicianNotes: String
     $authorizedWork: String
     $techObservations: String
+    $accessoriesNotes: String
     $deliveryPromiseDate: String
     $status: String
   ) {
@@ -447,6 +465,7 @@ export const UPDATE_REPAIR_QUOTE = gql`
       technicianNotes: $technicianNotes
       authorizedWork: $authorizedWork
       techObservations: $techObservations
+      accessoriesNotes: $accessoriesNotes
       deliveryPromiseDate: $deliveryPromiseDate
       status: $status
     ) {
@@ -459,6 +478,7 @@ export const UPDATE_REPAIR_QUOTE = gql`
       technicianNotes
       authorizedWork
       techObservations
+      accessoriesNotes
       deliveryPromiseDate
     }
   }

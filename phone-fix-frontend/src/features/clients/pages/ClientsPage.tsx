@@ -20,6 +20,7 @@ export const ClientsPage: React.FC = () => {
   const [phonePrimary, setPhonePrimary] = useState('');
   const [ci, setCi] = useState('');
   const [phoneReference, setPhoneReference] = useState('');
+  const [address, setAddress] = useState('');
   const [isVip, setIsVip] = useState(false);
   const [notes, setNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -36,6 +37,7 @@ export const ClientsPage: React.FC = () => {
       setPhonePrimary('');
       setCi('');
       setPhoneReference('');
+      setAddress('');
       setIsVip(false);
       setNotes('');
       setErrorMsg('');
@@ -63,6 +65,7 @@ export const ClientsPage: React.FC = () => {
           phonePrimary: phonePrimary.trim(),
           ci: ci.trim() || null,
           phoneReference: phoneReference.trim() || null,
+          address: address.trim() || null,
           isVip,
           notes: notes.trim() || null
         }
@@ -146,6 +149,9 @@ export const ClientsPage: React.FC = () => {
                     )}
                   </h4>
                   <p className="text-[11px] text-[#94A3B8]">CI: <strong className="text-white font-mono">{c.ci || 'Sin registrar'}</strong></p>
+                  {c.address && (
+                    <p className="text-[11px] text-[#64748B] truncate max-w-[220px]">{c.address}</p>
+                  )}
                 </div>
               </div>
 
@@ -248,6 +254,17 @@ export const ClientsPage: React.FC = () => {
               value={phoneReference}
               onChange={e => setPhoneReference(e.target.value)}
               placeholder="Telf. de casa o familiar"
+              className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[#94A3B8] font-semibold mb-1">Dirección (Opcional)</label>
+            <input
+              type="text"
+              value={address}
+              onChange={e => setAddress(e.target.value)}
+              placeholder="Ej. Barrio Guabirá, C/ Bolívar #45"
               className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
             />
           </div>

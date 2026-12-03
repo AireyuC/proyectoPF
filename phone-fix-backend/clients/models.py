@@ -5,6 +5,7 @@ class Client(models.Model):
     ci = models.CharField(max_length=30, blank=True, null=True, verbose_name="C.I. / NIT")
     phone_primary = models.CharField(max_length=20, verbose_name="Celular Principal (WhatsApp)")
     phone_reference = models.CharField(max_length=20, blank=True, null=True, verbose_name="Teléfono de Referencia (Telf./Ref.)")
+    address = models.CharField(max_length=200, blank=True, null=True, verbose_name="Dirección (Opcional)")
     email = models.EmailField(blank=True, null=True, verbose_name="Correo Electrónico")
     is_vip = models.BooleanField(default=False, verbose_name="Cliente VIP / Revendedor")
     notes = models.TextField(blank=True, null=True, verbose_name="Notas de Fidelización")

@@ -194,6 +194,7 @@ class RepairOrderType:
     technician_notes: Optional[str]
     authorized_work: Optional[str]
     tech_observations: Optional[str]
+    accessories_notes: Optional[str]
     status: str
     status_display: str
     warranty: str
@@ -248,6 +249,7 @@ class RepairOrderType:
             technician_notes=o.technician_notes,
             authorized_work=o.authorized_work,
             tech_observations=o.tech_observations,
+            accessories_notes=getattr(o, 'accessories_notes', None),
             status=o.status,
             status_display=o.get_status_display(),
             warranty=o.warranty,
@@ -307,6 +309,7 @@ class CreateRepairOrderInput:
     physical_condition: List[str] = strawberry.field(default_factory=list)
     issue_description: str = ""
     authorized_work: Optional[str] = None
+    accessories_notes: Optional[str] = None
     estimated_total: float = 0.0
     deposit_cash: float = 0.0
     deposit_qr: float = 0.0
@@ -502,6 +505,7 @@ class WorkshopMutation:
                 device=device,
                 issue_description=input.issue_description,
                 authorized_work=input.authorized_work or "",
+                accessories_notes=input.accessories_notes.strip() if input.accessories_notes and input.accessories_notes.strip() else None,
                 estimated_total=Decimal(str(input.estimated_total)),
                 deposit_cash=deposit_cash,
                 deposit_qr=deposit_qr,
@@ -529,7 +533,8 @@ class WorkshopMutation:
         status: str,
         technician_notes: Optional[str] = None,
         authorized_work: Optional[str] = None,
-        tech_observations: Optional[str] = None
+        tech_observations: Optional[str] = None,
+        accessories_notes: Optional[str] = None
     ) -> Optional[RepairOrderType]:
         require_auth(info)
         order = RepairOrder.objects.filter(ticket_number=ticket_number).first()
@@ -546,6 +551,8 @@ class WorkshopMutation:
             order.authorized_work = authorized_work
         if tech_observations is not None:
             order.tech_observations = tech_observations
+        if accessories_notes is not None:
+            order.accessories_notes = accessories_notes.strip() or None
         order.save()
         return RepairOrderType.from_model(order)
 
@@ -637,7 +644,8 @@ class WorkshopMutation:
         final_payment_qr: float,
         is_fixed: bool = True,
         warranty: Optional[str] = "3_SEMANAS",
-        warranty_custom_notes: Optional[str] = None
+        warranty_custom_notes: Optional[str] = None,
+        accessories_notes: Optional[str] = None
     ) -> Optional[RepairOrderType]:
         require_auth(info)
         if final_payment_cash < 0 or final_payment_qr < 0:
@@ -654,6 +662,8 @@ class WorkshopMutation:
 
             order.final_payment_cash = Decimal(str(final_payment_cash))
             order.final_payment_qr = Decimal(str(final_payment_qr))
+            if accessories_notes is not None:
+                order.accessories_notes = accessories_notes.strip() or None
             
             if is_fixed:
                 order.status = RepairOrder.Status.ENTREGADO_REPARADO
@@ -666,6 +676,13 @@ class WorkshopMutation:
                 order.warranty = RepairOrder.WarrantyPeriod.NO_WARRANTY
 
             order.set_delivered()
+
+        try:
+            order = RepairOrder.objects.select_related('client', 'device', 'supplier').prefetch_related('parts').get(pk=order.pk)
+            generate_repair_invoice_pdf(order)
+            order.refresh_from_db()
+        except Exception as e:
+            print(f"Aviso al generar recibo PDF tras entrega de {ticket_number}: {e}")
 
         return RepairOrderType.from_model(order)
 
@@ -709,6 +726,13 @@ class WorkshopMutation:
             order.profit = order.calculate_profit()
             order.save()
 
+        try:
+            order = RepairOrder.objects.select_related('client', 'device', 'supplier').prefetch_related('parts').get(pk=order.pk)
+            generate_repair_invoice_pdf(order)
+            order.refresh_from_db()
+        except Exception as e:
+            print(f"Aviso al generar recibo PDF tras devolución de {ticket_number}: {e}")
+
         return RepairOrderType.from_model(order)
 
     @strawberry.mutation
@@ -748,6 +772,7 @@ class WorkshopMutation:
         technician_notes: Optional[str] = None,
         authorized_work: Optional[str] = None,
         tech_observations: Optional[str] = None,
+        accessories_notes: Optional[str] = None,
         delivery_promise_date: Optional[str] = None,
         status: Optional[str] = None
     ) -> Optional[RepairOrderType]:
@@ -769,6 +794,8 @@ class WorkshopMutation:
             order.authorized_work = authorized_work
         if tech_observations is not None:
             order.tech_observations = tech_observations
+        if accessories_notes is not None:
+            order.accessories_notes = accessories_notes.strip() or None
         if delivery_promise_date is not None:
             if delivery_promise_date.strip():
                 try:

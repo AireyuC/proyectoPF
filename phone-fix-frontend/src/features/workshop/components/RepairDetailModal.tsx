@@ -69,6 +69,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   const [techNotes, setTechNotes] = useState(order?.technicianNotes || '');
   const [authorizedWork, setAuthorizedWork] = useState(order?.authorizedWork || '');
   const [techObs, setTechObs] = useState(order?.techObservations || '');
+  const [accessoriesNotes, setAccessoriesNotes] = useState(order?.accessoriesNotes || '');
   const [deliveryPromiseDate, setDeliveryPromiseDate] = useState(order?.deliveryPromiseDate || '');
   const [quoteAmount, setQuoteAmount] = useState<number | ''>(order?.estimatedTotal || 0);
   const [isModifyingCost, setIsModifyingCost] = useState(order?.estimatedTotal === 0);
@@ -138,6 +139,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       setTechNotes(order.technicianNotes || '');
       setAuthorizedWork(order.authorizedWork || '');
       setTechObs(order.techObservations || '');
+      setAccessoriesNotes(order.accessoriesNotes || '');
       setDeliveryPromiseDate(order.deliveryPromiseDate || '');
       setQuoteAmount(order.estimatedTotal || 0);
       setIsModifyingCost(order.estimatedTotal === 0);
@@ -199,6 +201,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         technicianNotes: techNotes,
         authorizedWork: authorizedWork,
         techObservations: techObs,
+        accessoriesNotes: accessoriesNotes,
         deliveryPromiseDate: deliveryPromiseDate || null,
         status: 'EN_PROCESO'
       }
@@ -215,6 +218,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         technicianNotes: techNotes,
         authorizedWork: authorizedWork,
         techObservations: techObs,
+        accessoriesNotes: accessoriesNotes,
         deliveryPromiseDate: deliveryPromiseDate || null,
         status: order.status
       }
@@ -231,6 +235,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         technicianNotes: techNotes,
         authorizedWork: authorizedWork,
         techObservations: techObs,
+        accessoriesNotes: accessoriesNotes,
         deliveryPromiseDate: deliveryPromiseDate || null,
         status: newStatus || order.status
       }
@@ -240,6 +245,20 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   };
 
   const handleGenerateInvoice = async () => {
+    if (!isOrderClosed && accessoriesNotes !== (order.accessoriesNotes || '')) {
+      await updateQuoteMutation({
+        variables: {
+          ticketNumber: order.ticketNumber,
+          estimatedTotal: Number(quoteAmount || order.estimatedTotal || 0),
+          technicianNotes: techNotes,
+          authorizedWork: authorizedWork,
+          techObservations: techObs,
+          accessoriesNotes: accessoriesNotes,
+          deliveryPromiseDate: deliveryPromiseDate || null,
+          status: order.status
+        }
+      });
+    }
     await generateInvoiceMutation({
       variables: {
         ticketNumber: order.ticketNumber
@@ -278,7 +297,8 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
           finalPaymentQr: Number(finalQr || 0),
           isFixed,
           warranty: isFixed ? warrantyChoice : 'SIN_GARANTIA',
-          warrantyCustomNotes: warrantyChoice === 'PERSONALIZADO' ? warrantyNotes : null
+          warrantyCustomNotes: warrantyChoice === 'PERSONALIZADO' ? warrantyNotes : null,
+          accessoriesNotes: accessoriesNotes
         }
       });
       onRefresh?.();
@@ -383,7 +403,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 rel="noreferrer"
                 className="px-3.5 py-1.5 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 rounded-xl font-bold text-xs flex items-center gap-1.5 shrink-0 transition"
               >
-                <Printer size={13} /> Ver Factura PDF
+                <Printer size={13} /> Ver Recibo PDF
               </a>
             )}
           </div>
@@ -483,7 +503,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 )}
               </button>
 
-              {/* TAB 3: LIQUIDACIÓN & FACTURA (OCULTA EN REPARACIÓN) */}
+              {/* TAB 3: LIQUIDACIÓN & RECIBO (OCULTA EN REPARACIÓN) */}
               {(isRetiroPhase || isOrderClosed) && (
                 <button
                   onClick={() => setActiveTab('ENTREGA')}
@@ -493,7 +513,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                       : 'border-transparent text-[#94A3B8] hover:text-white'
                   }`}
                 >
-                  <span>3. Liquidación & Factura</span>
+                  <span>3. Liquidación & Recibo</span>
                   {order.invoicePdfUrl && <FileText size={12} className="text-cyan-400" />}
                 </button>
               )}
@@ -1471,7 +1491,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         {activeTab === 'ENTREGA' && (
           <div className="space-y-6 text-xs">
 
-            {/* SECCIÓN FACTURA / COMPROBANTE DIGITAL EN MINIO */}
+            {/* SECCIÓN RECIBO / ORDEN DE TRABAJO DIGITAL EN MINIO */}
             <div className="p-5 rounded-2xl bg-[#131926] border border-cyan-500/30 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -1480,10 +1500,10 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                      Comprobante de Servicio y Garantía (MinIO S3)
+                      Recibo — Orden de Trabajo (Formato Eco-Tinta)
                     </h4>
                     <p className="text-[11px] text-slate-400">
-                      Documento PDF con logo oficial PhoneFix, afiliación ASOTTECMO y póliza de garantía de 3 semanas.
+                      Recibo PDF sin gasto de tinta con logo oficial PhoneFix, estado físico, detalle técnico y garantía.
                     </p>
                   </div>
                 </div>
@@ -1495,6 +1515,21 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 )}
               </div>
 
+              {!isOrderClosed && (
+                <div className="pt-1">
+                  <label className="block text-[#94A3B8] font-semibold text-[11px] mb-1">
+                    Accesorios Adquiridos / Incluidos en el Recibo <span className="text-[#64748B]">(Opcional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={accessoriesNotes}
+                    onChange={e => setAccessoriesNotes(e.target.value)}
+                    placeholder="Ej. Vidrio templado 9D, funda protectora, cargador original..."
+                    className="w-full px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] focus:border-[#00E5FF] outline-none text-xs"
+                  />
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 {order.invoicePdfUrl && (
                   <a
@@ -1504,7 +1539,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                     className="px-4 py-2.5 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/50 text-cyan-300 font-extrabold rounded-xl text-xs flex items-center gap-2 transition shadow-lg shadow-cyan-500/10 cursor-pointer"
                   >
                     <Printer size={15} />
-                    Ver / Imprimir Comprobante PDF
+                    Ver / Imprimir Recibo PDF
                   </a>
                 )}
 
@@ -1516,10 +1551,10 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 >
                   <FileText size={15} />
                   {generatingInvoice
-                    ? 'Generando PDF en MinIO...'
+                    ? 'Generando Recibo PDF...'
                     : order.invoicePdfUrl
-                    ? 'Regenerar Comprobante PDF'
-                    : 'Generar Comprobante PDF'}
+                    ? 'Actualizar Recibo PDF'
+                    : 'Generar Recibo PDF'}
                 </button>
               </div>
             </div>

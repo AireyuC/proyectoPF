@@ -25,7 +25,9 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronDown,
-  Check
+  Check,
+  Printer,
+  FileText
 } from 'lucide-react';
 import { PatternLock } from '../../../components/common/PatternLock';
 import { DevicePhotoInspection } from '../components/DevicePhotoInspection';
@@ -37,7 +39,8 @@ import {
   GET_CURRENT_CASH_SESSION,
   CREATE_PHOTO_UPLOAD_SESSION,
   GET_PHOTO_UPLOAD_SESSION,
-  DISCARD_PHOTO_UPLOAD_SESSION
+  DISCARD_PHOTO_UPLOAD_SESSION,
+  GENERATE_REPAIR_INVOICE
 } from '../../../api/graphql';
 import { formatMoney, createWhatsAppLink } from '../../../utils/format';
 import { useAuth } from '../../../context/AuthContext';
@@ -192,17 +195,17 @@ const toTitleCase = (val: string): string => {
 };
 
 const COMMON_CONDITIONS = [
-  'Pantalla rota',
-  'Táctil no responde',
-  'Problema de batería',
-  'Puerto de carga dañado',
-  'No enciende',
-  'Equipo mojado',
-  'Falla en cámaras',
+  'Pantalla rota / quebrada',
   'Tapa trasera rota',
-  'Chasis golpeado',
+  'Golpes / Abolladuras',
+  'Equipo mojado / Humedad',
+  'Cámara dañada',
+  'No enciende',
+  'Equipo en buen estado',
+  'Táctil no responde',
+  'Puerto de carga dañado',
+  'Problema de batería',
   'Botones no responden',
-  'Audio o micrófono',
   'Sin señal o Wi-Fi'
 ];
 
@@ -227,6 +230,7 @@ export const NewOrderPage: React.FC = () => {
   const [clientPhone, setClientPhone] = useState('');
   const [clientCi, setClientCi] = useState('');
   const [clientRefPhone, setClientRefPhone] = useState('');
+  const [clientAddress, setClientAddress] = useState('');
 
   // Dispositivo
   const [deviceBrand, setDeviceBrand] = useState('');
@@ -243,6 +247,7 @@ export const NewOrderPage: React.FC = () => {
   const [selectedIssues, setSelectedIssues] = useState<string[]>([]);
   const [customIssueInput, setCustomIssueInput] = useState('');
   const [extraNotes, setExtraNotes] = useState('');
+  const [accessoriesNotes, setAccessoriesNotes] = useState('');
 
   // COTIZACIÓN y Anticipo
   const [isPendingQuote, setIsPendingQuote] = useState(false);
@@ -323,6 +328,7 @@ export const NewOrderPage: React.FC = () => {
   const [createOrderMutation, { loading: creatingOrder }] = useMutation<any>(CREATE_REPAIR_ORDER);
   const [createPhotoSessionMutation, { loading: startingSession }] = useMutation<any>(CREATE_PHOTO_UPLOAD_SESSION);
   const [discardPhotoSessionMutation, { loading: cancelingSession }] = useMutation<any>(DISCARD_PHOTO_UPLOAD_SESSION);
+  const [generateReceiptMutation, { loading: generatingReceipt }] = useMutation<any>(GENERATE_REPAIR_INVOICE);
 
   // Si el recepcionista recargó la pestaña o navegó temporalmente a otro módulo, restaurar su reserva activa
   const { data: restoredSessionData } = useQuery<any>(GET_PHOTO_UPLOAD_SESSION, {
@@ -621,6 +627,7 @@ export const NewOrderPage: React.FC = () => {
     setClientPhone('');
     setClientCi('');
     setClientRefPhone('');
+    setClientAddress('');
     setDeviceBrand('');
     setDeviceModel('');
     setDeviceColor('');
@@ -632,6 +639,7 @@ export const NewOrderPage: React.FC = () => {
     setSelectedIssues([]);
     setCustomIssueInput('');
     setExtraNotes('');
+    setAccessoriesNotes('');
     setIsPendingQuote(false);
     setEstimatedTotal(0);
     setHasDeposit(false);
@@ -719,7 +727,8 @@ export const NewOrderPage: React.FC = () => {
             fullName: clientName.trim(),
             phonePrimary: clientPhone.trim(),
             ci: clientCi.trim() || null,
-            phoneReference: clientRefPhone.trim() || null
+            phoneReference: clientRefPhone.trim() || null,
+            address: clientAddress.trim() || null
           }
         }
       });
@@ -776,6 +785,7 @@ export const NewOrderPage: React.FC = () => {
             physicalCondition: allIssues,
             issueDescription: finalIssueDescription,
             authorizedWork: workRequested,
+            accessoriesNotes: accessoriesNotes.trim() || null,
             estimatedTotal: Number(estimatedTotal || 0),
             depositCash: hasDeposit ? Number(depositCash || 0) : 0,
             depositQr: hasDeposit ? Number(depositQr || 0) : 0,
@@ -1033,6 +1043,7 @@ export const NewOrderPage: React.FC = () => {
                         if (matchedClient.phonePrimary) setClientPhone(matchedClient.phonePrimary);
                         if (matchedClient.phoneReference) setClientRefPhone(matchedClient.phoneReference);
                         if (matchedClient.ci) setClientCi(matchedClient.ci);
+                        if (matchedClient.address) setClientAddress(matchedClient.address);
                       }}
                       className="px-2.5 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black font-extrabold text-[11px] rounded-lg transition active:scale-95 cursor-pointer whitespace-nowrap shadow-md"
                     >
@@ -1092,6 +1103,19 @@ export const NewOrderPage: React.FC = () => {
                   value={clientRefPhone}
                   onChange={e => setClientRefPhone(e.target.value)}
                   placeholder="Ej. 39221144"
+                  className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] focus:border-[#00E5FF] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[#94A3B8] font-semibold mb-1.5">
+                  Dirección <span className="text-[#64748B]">(Opcional)</span>
+                </label>
+                <input
+                  type="text"
+                  value={clientAddress}
+                  onChange={e => setClientAddress(e.target.value)}
+                  placeholder="Ej. Barrio Guabirá, C/ Bolívar #45"
                   className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] focus:border-[#00E5FF] outline-none"
                 />
               </div>
@@ -1546,6 +1570,23 @@ export const NewOrderPage: React.FC = () => {
                   onChange={e => setExtraNotes(e.target.value)}
                   placeholder="Detalles extra: ej. cliente indica que se cayó al agua, viene con protector, no trae chip..."
                   className="w-full px-3.5 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] focus:border-[#00E5FF] outline-none text-xs resize-none"
+                />
+              </div>
+
+              {/* Accesorios Adquiridos / Incluidos en el Recibo */}
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-[#94A3B8] font-semibold">
+                    Accesorios Adquiridos / Dejados
+                  </label>
+                  <span className="text-[10px] text-[#64748B]">Opcional (Aparece en Recibo)</span>
+                </div>
+                <input
+                  type="text"
+                  value={accessoriesNotes}
+                  onChange={e => setAccessoriesNotes(e.target.value)}
+                  placeholder="Ej. Vidrio templado 9D, funda silicona, deja cargador..."
+                  className="w-full px-3.5 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] focus:border-[#00E5FF] outline-none text-xs"
                 />
               </div>
             </div>
@@ -2137,17 +2178,56 @@ export const NewOrderPage: React.FC = () => {
 
             {/* Acciones */}
             <div className="space-y-3">
+              {createdOrder.invoicePdfUrl ? (
+                <a
+                  href={createdOrder.invoicePdfUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/50 text-cyan-300 font-extrabold rounded-xl flex items-center justify-center gap-2 text-xs transition-all cursor-pointer"
+                >
+                  <Printer size={17} />
+                  Ver / Imprimir Recibo PDF ({createdOrder.invoiceNumber || 'Eco-Tinta'})
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled={generatingReceipt}
+                  onClick={async () => {
+                    try {
+                      const res = await generateReceiptMutation({
+                        variables: { ticketNumber: createdOrder.ticketNumber }
+                      });
+                      const updated = res.data?.generateRepairInvoice;
+                      if (updated?.invoicePdfUrl) {
+                        setCreatedOrder((prev: any) => ({
+                          ...prev,
+                          invoiceNumber: updated.invoiceNumber,
+                          invoicePdfUrl: updated.invoicePdfUrl
+                        }));
+                        window.open(updated.invoicePdfUrl, '_blank', 'noopener,noreferrer');
+                      }
+                    } catch (err: any) {
+                      alert(err.message || 'No se pudo generar el recibo PDF.');
+                    }
+                  }}
+                  className="w-full py-3 bg-[#131926] hover:bg-[#1E293B] border border-cyan-500/40 text-[#00E5FF] font-extrabold rounded-xl flex items-center justify-center gap-2 text-xs transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <FileText size={17} />
+                  {generatingReceipt ? 'Generando Recibo PDF...' : 'Generar e Imprimir Recibo PDF'}
+                </button>
+              )}
+
               <a
                 href={createWhatsAppLink(
                   createdOrder.clientPhone,
-                  `Hola ${createdOrder.clientName}, tu dispositivo ${createdOrder.device} fue recibido en PhoneFix Montero. Tu Ticket es #${createdOrder.ticketNumber}. Cotización: Bs. ${createdOrder.estimatedTotal}. Anticipo: Bs. ${createdOrder.totalCollected}. Saldo por pagar al retirar: Bs. ${createdOrder.remainingBalance}.${deliveryPromiseDate ? ` Entrega estimada: ${deliveryPromiseDate}${deliveryShift ? ` (${deliveryShift === 'MANANA' ? 'Turno Mañana' : 'Turno Tarde'})` : ''}${deliveryTime ? ` a las ${deliveryTime}` : ''}.` : ''} Garantía: 3 semanas.`
+                  `Hola ${createdOrder.clientName}, tu dispositivo ${createdOrder.device} fue recibido en PhoneFix Montero. Tu Nº de Recibo/Orden es #${createdOrder.ticketNumber}. Cotización: Bs. ${createdOrder.estimatedTotal}. Anticipo: Bs. ${createdOrder.totalCollected}. Saldo por pagar al retirar: Bs. ${createdOrder.remainingBalance}.${deliveryPromiseDate ? ` Entrega estimada: ${deliveryPromiseDate}${deliveryShift ? ` (${deliveryShift === 'MANANA' ? 'Turno Mañana' : 'Turno Tarde'})` : ''}${deliveryTime ? ` a las ${deliveryTime}` : ''}.` : ''} Garantía: 3 semanas.`
                 )}
                 target="_blank"
                 rel="noreferrer"
                 className="w-full py-3 bg-[#10B981] hover:bg-[#059669] text-white font-bold rounded-xl flex items-center justify-center gap-2 text-xs transition-all shadow-lg shadow-[#10B981]/20 cursor-pointer"
               >
                 <MessageCircle size={18} />
-                Enviar Comprobante por WhatsApp al Cliente
+                Enviar Recibo por WhatsApp al Cliente
               </a>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
