@@ -111,6 +111,7 @@ class CashSession(models.Model):
     expenses_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Egresos y Repuestos por QR (Bs.)")
     deposit_refunds_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Señas Devueltas (Bs.)")
     deposit_refunds_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Señas Devueltas por QR (Bs.)")
+    change_qr_out = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Cambio Entregado por QR (Bs.)")
 
     expected_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Efectivo Esperado (Bs.)")
     actual_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Efectivo Físico Arqueado (Bs.)")
@@ -140,7 +141,7 @@ class CashSession(models.Model):
         return (self.initial_cash + self.sales_cash + self.repairs_cash) - (self.expenses_cash + self.deposit_refunds_cash)
 
     def calculate_expected_qr(self):
-        return (self.sales_qr + self.repairs_qr) - (self.expenses_qr + self.deposit_refunds_qr)
+        return (self.sales_qr + self.repairs_qr) - (self.expenses_qr + self.deposit_refunds_qr + self.change_qr_out)
 
     def __str__(self):
         return f"Sesión Caja #{self.id} [{self.status}] - Apertura: {self.opened_at.strftime('%d/%m/%Y %H:%M')}"

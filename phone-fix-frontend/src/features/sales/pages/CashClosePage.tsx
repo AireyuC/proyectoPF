@@ -77,7 +77,8 @@ export const CashClosePage: React.FC = () => {
   const manualExtraExpenses = Number(expensesCash || 0);
   const expectedCash = (summary ? summary.expectedDrawerCash : 0) - manualExtraExpenses;
   const expectedQr = summary ? summary.expectedBankQr : 0;
-  const totalQrOutflows = (summary?.todayExpensesQr || 0) + (summary?.todayRefundsQr || 0);
+  const totalQrOutflows = (summary?.todayExpensesQr || 0) + (summary?.todayRefundsQr || 0) + (summary?.todayChangeQr || 0);
+  const netWorkshopCollected = ((summary?.todayRepairsCash || 0) + (summary?.todayRepairsQr || 0)) - (summary?.todayChangeQr || 0);
   const counted = Number(actualCash || 0);
   const difference = actualCash !== '' ? counted - expectedCash : 0;
 
@@ -385,7 +386,7 @@ export const CashClosePage: React.FC = () => {
               </p>
               <p className="text-[11px] text-[#64748B]">
                 {totalQrOutflows > 0
-                  ? `Salidas QR descontadas: -${formatMoney(totalQrOutflows)}`
+                  ? `Salidas/Cambios QR: -${formatMoney(totalQrOutflows)}`
                   : 'Verificar contra extracto bancario'}
               </p>
             </div>
@@ -421,10 +422,12 @@ export const CashClosePage: React.FC = () => {
                 </div>
               </div>
               <p className="text-2xl font-extrabold text-white">
-                {formatMoney((summary?.todayRepairsCash || 0) + (summary?.todayRepairsQr || 0))}
+                {formatMoney(netWorkshopCollected)}
               </p>
               <p className="text-[11px] text-[#64748B]">
-                Señas + Entregas de la sesión
+                {(summary?.todayChangeQr || 0) > 0
+                  ? `Ef caja +${formatMoney(summary?.todayRepairsCash || 0)} • Cambio QR -${formatMoney(summary?.todayChangeQr || 0)}`
+                  : 'Señas + Entregas netas de la sesión'}
               </p>
             </div>
 

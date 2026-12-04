@@ -641,13 +641,20 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
 
     total_cobrado_bs_str = f"Bs. {total_paid:.2f}"
 
-    # Resumen de anticipo/saldo para cuando se imprime en Recepción o con pago parcial
+    # Resumen de anticipo/saldo (y cambio si aplica) para respaldo ante el cliente
+    change_amt = getattr(order, 'change_amount', None) or Decimal('0')
+    change_mtd = getattr(order, 'change_method', 'EFECTIVO') or 'EFECTIVO'
+    change_extra = (
+        f"   |   <b>Cambio ({'QR' if change_mtd == 'QR' else 'Ef.'}):</b> Bs. {change_amt:.2f}"
+        if change_amt > 0
+        else ""
+    )
     payment_summary_lines = [
         Paragraph(
             f"<b>Presupuesto Cotizado:</b> Bs. {est_total:.2f}   |   "
             f"<b>Anticipo/Seña:</b> Bs. {initial_dep:.2f}   |   "
-            f"<b>Saldo Pendiente:</b> Bs. {rem_balance:.2f}",
-            ParagraphStyle('PaySub', parent=field_st, fontSize=7.2, leading=9.2),
+            f"<b>Saldo Pendiente:</b> Bs. {rem_balance:.2f}{change_extra}",
+            ParagraphStyle('PaySub', parent=field_st, fontSize=7.0, leading=9.0),
         )
     ]
 

@@ -211,6 +211,8 @@ class RepairOrderType:
     deposit_date: Optional[str]
     final_payment_cash: float
     final_payment_qr: float
+    change_amount: float
+    change_method: str
     total_collected: float
     remaining_balance: float
     cost_cash_out: float
@@ -265,6 +267,8 @@ class RepairOrderType:
             deposit_date=o.deposit_date.isoformat() if o.deposit_date else None,
             final_payment_cash=float(o.final_payment_cash),
             final_payment_qr=float(o.final_payment_qr),
+            change_amount=float(getattr(o, 'change_amount', 0) or 0),
+            change_method=getattr(o, 'change_method', 'EFECTIVO') or 'EFECTIVO',
             total_collected=float(o.total_collected),
             remaining_balance=float(o.remaining_balance),
             cost_cash_out=float(o.cost_cash_out),
@@ -645,13 +649,25 @@ class WorkshopMutation:
         is_fixed: bool = True,
         warranty: Optional[str] = "3_SEMANAS",
         warranty_custom_notes: Optional[str] = None,
-        accessories_notes: Optional[str] = None
+        accessories_notes: Optional[str] = None,
+        change_amount: float = 0.0,
+        change_method: Optional[str] = "EFECTIVO"
     ) -> Optional[RepairOrderType]:
         require_auth(info)
-        if final_payment_cash < 0 or final_payment_qr < 0:
-            raise ValueError("Los montos de pago final no pueden ser negativos.")
-        if final_payment_cash > 0 or final_payment_qr > 0:
+        if final_payment_cash < 0 or final_payment_qr < 0 or change_amount < 0:
+            raise ValueError("Los montos de pago o cambio no pueden ser negativos.")
+        if final_payment_cash > 0 or final_payment_qr > 0 or change_amount > 0:
             assert_cash_session_open()
+
+        cash_dec = Decimal(str(final_payment_cash))
+        qr_dec = Decimal(str(final_payment_qr))
+        change_dec = Decimal(str(change_amount or 0))
+        norm_change_method = "QR" if (change_method or "").upper() == "QR" else "EFECTIVO"
+
+        if change_dec > (cash_dec + qr_dec):
+            raise ValueError(
+                f"El cambio a devolver (Bs. {change_dec:.2f}) no puede ser mayor al monto total entregado por el cliente (Bs. {(cash_dec + qr_dec):.2f})."
+            )
 
         with transaction.atomic():
             order = RepairOrder.objects.select_for_update().filter(ticket_number=ticket_number).first()
@@ -660,8 +676,10 @@ class WorkshopMutation:
             if order.status in [RepairOrder.Status.ENTREGADO_REPARADO, RepairOrder.Status.ENTREGADO_SIN_REPARAR, RepairOrder.Status.DECLARADO_ABANDONO]:
                 raise PermissionError("Esta orden ya fue entregada y cerrada previamente.")
 
-            order.final_payment_cash = Decimal(str(final_payment_cash))
-            order.final_payment_qr = Decimal(str(final_payment_qr))
+            order.final_payment_cash = cash_dec
+            order.final_payment_qr = qr_dec
+            order.change_amount = change_dec
+            order.change_method = norm_change_method
             if accessories_notes is not None:
                 order.accessories_notes = accessories_notes.strip() or None
             

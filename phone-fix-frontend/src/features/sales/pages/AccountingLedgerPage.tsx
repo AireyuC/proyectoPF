@@ -33,6 +33,8 @@ export interface CompactTicketGroup {
   totalIncome: number;
   incomeCash: number;
   incomeQr: number;
+  changeQrOut: number;
+  changeCashOut: number;
   totalExpense: number;
   expenseCash: number;
   expenseQr: number;
@@ -103,16 +105,20 @@ export const AccountingLedgerPage: React.FC = () => {
     let totalQrIn = 0;
     let totalCashOut = 0;
     let totalQrOut = 0;
+    let totalChangeOut = 0;
 
     filteredEntries.forEach((e: any) => {
       totalCashIn += e.cashIn || 0;
       totalQrIn += e.qrIn || 0;
       totalCashOut += e.cashOut || 0;
       totalQrOut += e.qrOut || 0;
+      if (e.entryType === 'CAMBIO_CLIENTE') {
+        totalChangeOut += (e.cashOut || 0) + (e.qrOut || 0);
+      }
     });
 
-    const totalRevenue = totalCashIn + totalQrIn;
-    const totalExpenses = totalCashOut + totalQrOut;
+    const totalRevenue = (totalCashIn + totalQrIn) - totalChangeOut;
+    const totalExpenses = (totalCashOut + totalQrOut) - totalChangeOut;
 
     return {
       totalCashIn,
@@ -143,6 +149,8 @@ export const AccountingLedgerPage: React.FC = () => {
           totalIncome: 0,
           incomeCash: 0,
           incomeQr: 0,
+          changeQrOut: 0,
+          changeCashOut: 0,
           totalExpense: 0,
           expenseCash: 0,
           expenseQr: 0,
@@ -158,8 +166,13 @@ export const AccountingLedgerPage: React.FC = () => {
       group.entriesCount += 1;
       group.incomeCash += e.cashIn || 0;
       group.incomeQr += e.qrIn || 0;
-      group.expenseCash += e.cashOut || 0;
-      group.expenseQr += e.qrOut || 0;
+      if (e.entryType === 'CAMBIO_CLIENTE') {
+        group.changeCashOut += e.cashOut || 0;
+        group.changeQrOut += e.qrOut || 0;
+      } else {
+        group.expenseCash += e.cashOut || 0;
+        group.expenseQr += e.qrOut || 0;
+      }
 
       // Usar concepto de Seña o Entrega para capturar cliente y modelo si está disponible
       if (e.entryType === 'SEÑA_TALLER' || e.entryType === 'ENTREGA_TALLER') {
@@ -172,7 +185,7 @@ export const AccountingLedgerPage: React.FC = () => {
     });
 
     const list = Array.from(map.values()).map(g => {
-      g.totalIncome = g.incomeCash + g.incomeQr;
+      g.totalIncome = (g.incomeCash + g.incomeQr) - (g.changeCashOut + g.changeQrOut);
       g.totalExpense = g.expenseCash + g.expenseQr;
       g.netProfit = g.totalIncome - g.totalExpense;
       // Ordenar sub-movimientos internos cronológicamente
@@ -286,6 +299,7 @@ export const AccountingLedgerPage: React.FC = () => {
           e.entryType === 'VENTA_MOSTRADOR' ? 'Venta Mostrador POS' :
           e.entryType === 'SEÑA_TALLER' ? 'Seña Inicial Taller' :
           e.entryType === 'ENTREGA_TALLER' ? 'Liquidación Entrega Taller' :
+          e.entryType === 'CAMBIO_CLIENTE' ? 'Cambio / Vuelto al Cliente' :
           e.entryType === 'COMPRA_REPUESTO_CASETA' ? 'Compra Repuesto Caseta Externa' :
           e.entryType === 'DEVOLUCION_SEÑA' ? 'Devolución de Seña' :
           e.entryType === 'GASTO_OPERATIVO_CAJA' ? 'Salidas Menores Cierre de Caja' : e.entryType;
@@ -337,6 +351,12 @@ export const AccountingLedgerPage: React.FC = () => {
         return (
           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 flex items-center gap-1 w-fit">
             <ArrowDownLeft size={10} /> Liquidación Taller
+          </span>
+        );
+      case 'CAMBIO_CLIENTE':
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 flex items-center gap-1 w-fit">
+            <ArrowUpRight size={10} /> Cambio al Cliente
           </span>
         );
       case 'COMPRA_REPUESTO_CASETA':
@@ -519,6 +539,7 @@ export const AccountingLedgerPage: React.FC = () => {
               <option value="VENTA_MOSTRADOR">Ventas de Mostrador</option>
               <option value="SEÑA_TALLER">Señas de Taller</option>
               <option value="ENTREGA_TALLER">Liquidaciones de Taller</option>
+              <option value="CAMBIO_CLIENTE">Cambios Dados al Cliente (QR/Ef)</option>
               <option value="COMPRA_REPUESTO_CASETA">Compras a Casetas</option>
               <option value="DEVOLUCION_SEÑA">Devoluciones de Señas</option>
               <option value="GASTO_OPERATIVO_CAJA">Salidas Menores de Caja</option>
@@ -757,6 +778,11 @@ export const AccountingLedgerPage: React.FC = () => {
                           {formatMoney(group.totalIncome)}
                           <div className="text-[10px] text-slate-400 font-normal">
                             Ef: {group.incomeCash.toFixed(0)} • QR: {group.incomeQr.toFixed(0)}
+                            {(group.changeQrOut + group.changeCashOut) > 0 && (
+                              <span className="text-cyan-300">
+                                {' '}• Vuelto {group.changeQrOut > 0 ? 'QR' : 'Ef'}: -{(group.changeQrOut + group.changeCashOut).toFixed(0)}
+                              </span>
+                            )}
                           </div>
                         </td>
 

@@ -127,6 +127,7 @@ const METRICS_DICTIONARY: MetricDetail[] = [
     ],
     notes: [
       '⚠️ Si un cliente paga por QR, NO suma aquí porque ese dinero va directo al banco.',
+      '💡 Si el cliente paga con billete mayor (ej. Bs. 100 por un saldo de Bs. 80) y le das Bs. 20 de cambio por QR, la caja física retiene los +Bs. 100 completos y el banco QR descuenta -Bs. 20.',
       'Este valor es el que se compara contra el "Efectivo Contado" para saber si hay sobrante o faltante.'
     ]
   },
@@ -160,8 +161,8 @@ const METRICS_DICTIONARY: MetricDetail[] = [
       },
       {
         sign: '-',
-        label: 'Salidas por Transferencia / QR',
-        description: 'Pagos directos a proveedores o casetas realizados vía transferencia digital (si aplica).',
+        label: 'Salidas y Cambios Entregados por QR',
+        description: 'Pagos a proveedores/casetas vía QR, devoluciones de seña por QR y cambios/vueltos enviados al cliente por QR cuando no había sencillo en caja.',
         color: 'text-purple-400'
       },
       {

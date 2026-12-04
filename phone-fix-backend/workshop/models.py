@@ -94,9 +94,11 @@ class RepairOrder(models.Model):
     deposit_refund_method = models.CharField(max_length=10, choices=[('EFECTIVO', 'Efectivo'), ('QR', 'QR / Banco')], default='EFECTIVO', verbose_name="Canal de Devolución de Seña")
     deposit_date = models.DateTimeField(blank=True, null=True, verbose_name="Fecha del Pago de Seña")
 
-    # Saldo Final (Al retirar)
-    final_payment_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Saldo Final Efectivo (Bs.)")
-    final_payment_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Saldo Final QR (Bs.)")
+    # Saldo Final (Al retirar) y Cambio / Vuelto Entregado por la Tienda
+    final_payment_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Saldo Final Efectivo Recibido (Bs.)")
+    final_payment_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Saldo Final QR Recibido (Bs.)")
+    change_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Cambio / Vuelto Entregado (Bs.)")
+    change_method = models.CharField(max_length=10, choices=[('EFECTIVO', 'Efectivo'), ('QR', 'QR / Banco')], default='EFECTIVO', verbose_name="Canal de Cambio Entregado")
 
     # Costos de Caja Chica y Ganancia Neta
     cost_cash_out = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Salida de Caja Chica / Costo Repuesto (Bs.)")
@@ -135,8 +137,8 @@ class RepairOrder(models.Model):
 
     @property
     def total_collected(self):
-        """Total efectivamente pagado por el cliente"""
-        return (self.deposit_cash + self.deposit_qr + self.final_payment_cash + self.final_payment_qr) - self.deposit_refunded
+        """Total neto efectivamente pagado por el cliente (descontando devoluciones y cambio entregado)"""
+        return (self.deposit_cash + self.deposit_qr + self.final_payment_cash + self.final_payment_qr) - self.deposit_refunded - self.change_amount
 
     @property
     def remaining_balance(self):

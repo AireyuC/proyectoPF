@@ -78,9 +78,11 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   const lastTicketRef = React.useRef<string | null>(null);
   const wasOpenRef = React.useRef<boolean>(false);
   
-  // Estado de Liquidación / Entrega
+  // Estado de Liquidación / Entrega y Cambio (Efectivo / QR)
   const [finalCash, setFinalCash] = useState<number | ''>(order?.remainingBalance || 0);
   const [finalQr, setFinalQr] = useState<number | ''>(0);
+  const [hasChange, setHasChange] = useState(false);
+  const [changeMethod, setChangeMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
   const [warrantyChoice, setWarrantyChoice] = useState('3_SEMANAS');
   const [warrantyNotes, setWarrantyNotes] = useState('');
   
@@ -144,6 +146,9 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       setQuoteAmount(order.estimatedTotal || 0);
       setIsModifyingCost(order.estimatedTotal === 0);
       setFinalCash(order.remainingBalance || 0);
+      setFinalQr(0);
+      setHasChange(false);
+      setChangeMethod('EFECTIVO');
       const totalPaidDeposit = (order.depositCash || 0) + (order.depositQr || 0);
       setRefundCash(totalPaidDeposit > 0 ? totalPaidDeposit : (order.depositCash || 0));
       if (order.depositQr > 0 && order.depositCash === 0) {
@@ -282,10 +287,31 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
     }
   };
 
+  // Cálculos de Liquidación y Cambio al Cliente
+  const pendingBalance = Number(order.remainingBalance || 0);
+  const totalHandedByClient = Number(finalCash || 0) + Number(finalQr || 0);
+  const computedChange = hasChange
+    ? Math.max(0, Number((totalHandedByClient - pendingBalance).toFixed(2)))
+    : 0;
+
   const handleDeliver = async (isFixed: boolean) => {
     const finalAmount = Number(finalCash || 0) + Number(finalQr || 0);
-    if (finalAmount > 0 && !isCajaOpen) {
-      alert('Operación bloqueada: La caja diaria se encuentra CERRADA. Debe realizar la Apertura de Caja antes de cobrar el saldo de la reparación.');
+    if ((finalAmount > 0 || computedChange > 0) && !isCajaOpen) {
+      alert('Operación bloqueada: La caja diaria se encuentra CERRADA. Debe realizar la Apertura de Caja antes de cobrar el saldo o entregar cambio.');
+      return;
+    }
+
+    if (isFixed && !hasChange && finalAmount > pendingBalance + 0.01) {
+      alert(
+        `El monto recibido (${formatMoney(finalAmount)}) es mayor al saldo pendiente (${formatMoney(pendingBalance)}).\n\nActiva el switch "Dar Cambio / Vuelto" para elegir si entregarás los ${formatMoney(finalAmount - pendingBalance)} de cambio en Efectivo o por QR.`
+      );
+      return;
+    }
+
+    if (isFixed && hasChange && finalAmount < pendingBalance - 0.01) {
+      alert(
+        `Con la opción de cambio activa, el monto entregado por el cliente (${formatMoney(finalAmount)}) no cubre el saldo pendiente (${formatMoney(pendingBalance)}).`
+      );
       return;
     }
 
@@ -298,7 +324,9 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
           isFixed,
           warranty: isFixed ? warrantyChoice : 'SIN_GARANTIA',
           warrantyCustomNotes: warrantyChoice === 'PERSONALIZADO' ? warrantyNotes : null,
-          accessoriesNotes: accessoriesNotes
+          accessoriesNotes: accessoriesNotes,
+          changeAmount: hasChange ? computedChange : 0,
+          changeMethod: hasChange ? changeMethod : 'EFECTIVO'
         }
       });
       onRefresh?.();
@@ -1572,10 +1600,17 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 </span>
               </div>
               <div>
-                <span className="text-[#94A3B8] block text-[11px]">Saldo Pendiente de Cobro:</span>
-                <span className="font-extrabold text-[#00E5FF] text-xl font-mono">
-                  {formatMoney(order.remainingBalance)}
+                <span className="text-[#94A3B8] block text-[11px]">
+                  {isOrderClosed ? 'Total Neto Cobrado:' : 'Saldo Pendiente de Cobro:'}
                 </span>
+                <span className="font-extrabold text-[#00E5FF] text-xl font-mono">
+                  {formatMoney(isOrderClosed ? order.totalCollected : order.remainingBalance)}
+                </span>
+                {isOrderClosed && Number(order.changeAmount || 0) > 0 && (
+                  <span className="block text-[10px] text-amber-300 font-semibold mt-0.5">
+                    Cambio dado ({order.changeMethod === 'QR' ? 'QR / Banco' : 'Efectivo'}): {formatMoney(order.changeAmount)}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1600,32 +1635,127 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <label className="block text-[#94A3B8] font-semibold">
-                        Saldo Efectivo (Bs.)
+                        {hasChange ? 'Efectivo Recibido (Bs.)' : 'Saldo Efectivo (Bs.)'}
                       </label>
                       <input
                         type="number"
                         min="0"
                         step="0.5"
                         value={finalCash}
+                        onFocus={e => e.target.select()}
                         onChange={e => setFinalCash(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                        className="w-full px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
+                        className="w-full px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white font-bold outline-none focus:border-[#00E5FF]"
                         placeholder="0.00"
                       />
                     </div>
                     <div className="space-y-1.5">
                       <label className="block text-[#94A3B8] font-semibold">
-                        Saldo QR / Banco (Bs.)
+                        {hasChange ? 'QR Recibido (Bs.)' : 'Saldo QR / Banco (Bs.)'}
                       </label>
                       <input
                         type="number"
                         min="0"
                         step="0.5"
                         value={finalQr}
+                        onFocus={e => e.target.select()}
                         onChange={e => setFinalQr(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                        className="w-full px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
+                        className="w-full px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white font-bold outline-none focus:border-[#00E5FF]"
                         placeholder="0.00"
                       />
                     </div>
+                  </div>
+
+                  {/* SWITCH DE CAMBIO / VUELTO DE PARTE DE LA TIENDA (EFECTIVO O QR) */}
+                  <div className="p-3.5 bg-[#0D121F] border border-[#1E293B] rounded-xl space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-white">
+                          Dar Cambio / Vuelto al Cliente
+                        </p>
+                        <p className="text-[10px] text-[#64748B]">
+                          {hasChange
+                            ? 'Elige si devuelves el cambio en efectivo o por QR'
+                            : 'Actívalo si el cliente paga con billete mayor (ej. Bs. 100)'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !hasChange;
+                          setHasChange(next);
+                          if (!next) {
+                            setFinalCash(order.remainingBalance || 0);
+                            setFinalQr(0);
+                            setChangeMethod('EFECTIVO');
+                          }
+                        }}
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                          hasChange ? 'bg-[#00E5FF]' : 'bg-[#334155]'
+                        }`}
+                        title={hasChange ? 'Desactivar cambio' : 'Habilitar cambio al cliente'}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow-md ${
+                            hasChange ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {hasChange && (
+                      <div className="pt-2.5 border-t border-[#1E293B] space-y-3">
+                        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#131926] border border-cyan-500/30">
+                          <div>
+                            <span className="text-[10px] text-[#94A3B8] block">
+                              Recibido: {formatMoney(totalHandedByClient)} • Saldo: {formatMoney(pendingBalance)}
+                            </span>
+                            <span className="text-xs font-bold text-white">
+                              Cambio a Devolver:
+                            </span>
+                          </div>
+                          <span className={`text-base font-extrabold font-mono ${
+                            computedChange > 0 ? 'text-[#00E5FF]' : 'text-slate-400'
+                          }`}>
+                            {formatMoney(computedChange)}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-[#94A3B8] font-semibold text-[11px]">
+                            ¿Por qué medio entrega el cambio la tienda?
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setChangeMethod('EFECTIVO')}
+                              className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                                changeMethod === 'EFECTIVO'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
+                                  : 'bg-[#131926] text-slate-400 border-[#1E293B] hover:text-white'
+                              }`}
+                            >
+                              💵 En Efectivo
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setChangeMethod('QR')}
+                              className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                                changeMethod === 'QR'
+                                  ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 shadow-sm'
+                                  : 'bg-[#131926] text-slate-400 border-[#1E293B] hover:text-white'
+                              }`}
+                            >
+                              📱 Por QR / Banco
+                            </button>
+                          </div>
+                          <p className="text-[10px] text-[#64748B] leading-relaxed">
+                            {changeMethod === 'QR'
+                              ? `El efectivo recibido (${formatMoney(Number(finalCash || 0))}) queda íntegro en Caja Física y se descuentan ${formatMoney(computedChange)} del saldo en Banco QR.`
+                              : `Se entrega ${formatMoney(computedChange)} en efectivo de la gaveta (ingreso neto en caja: ${formatMoney(Math.max(0, Number(finalCash || 0) - computedChange))}).`}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Selección de Garantía */}

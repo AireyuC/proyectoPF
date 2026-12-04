@@ -174,6 +174,7 @@ class CashSessionType:
     expenses_qr: float
     deposit_refunds_cash: float
     deposit_refunds_qr: float
+    change_qr_out: float
     expected_cash: float
     actual_cash: float
     difference: float
@@ -201,6 +202,7 @@ class CashSessionType:
             expenses_qr=float(getattr(s, 'expenses_qr', 0) or 0),
             deposit_refunds_cash=float(s.deposit_refunds_cash),
             deposit_refunds_qr=float(getattr(s, 'deposit_refunds_qr', 0) or 0),
+            change_qr_out=float(getattr(s, 'change_qr_out', 0) or 0),
             expected_cash=float(s.expected_cash),
             actual_cash=float(s.actual_cash),
             difference=float(s.difference),
@@ -221,6 +223,7 @@ class DrawerSummaryType:
     today_expenses_qr: float
     today_refunds_cash: float
     today_refunds_qr: float
+    today_change_qr: float
     expected_drawer_cash: float
     expected_bank_qr: float
 
@@ -302,10 +305,19 @@ class SalesQuery:
         deposits_cash = sum((r.deposit_cash for r in today_repairs_deposits), Decimal('0'))
         deposits_qr = sum((r.deposit_qr for r in today_repairs_deposits), Decimal('0'))
 
-        # 3. Taller - Saldos finales cobrados en la sesión
+        # 3. Taller - Saldos finales cobrados en la sesión y Cambio entregado (Efectivo vs QR)
         today_deliveries = RepairOrder.objects.filter(delivered_at__gte=start_dt)
-        deliveries_cash = sum((r.final_payment_cash for r in today_deliveries), Decimal('0'))
+        deliveries_cash_gross = sum((r.final_payment_cash for r in today_deliveries), Decimal('0'))
         deliveries_qr = sum((r.final_payment_qr for r in today_deliveries), Decimal('0'))
+        change_cash_out = sum(
+            (r.change_amount for r in today_deliveries if getattr(r, 'change_amount', 0) > 0 and getattr(r, 'change_method', 'EFECTIVO') == 'EFECTIVO'),
+            Decimal('0')
+        )
+        change_qr_out = sum(
+            (r.change_amount for r in today_deliveries if getattr(r, 'change_amount', 0) > 0 and getattr(r, 'change_method', 'EFECTIVO') == 'QR'),
+            Decimal('0')
+        )
+        deliveries_cash = deliveries_cash_gross - change_cash_out
         
         # 4. Taller - Devoluciones de seña (Efectivo vs QR)
         refunds_cash = sum((r.deposit_refunded for r in today_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
@@ -324,7 +336,7 @@ class SalesQuery:
         total_repairs_qr = deposits_qr + deliveries_qr
 
         expected_cash = (init_decimal + sales_cash + total_repairs_cash) - (expenses_cash + refunds_cash)
-        expected_qr = (sales_qr + total_repairs_qr) - (expenses_qr + refunds_qr)
+        expected_qr = (sales_qr + total_repairs_qr) - (expenses_qr + refunds_qr + change_qr_out)
 
         return DrawerSummaryType(
             date=today.isoformat(),
@@ -337,6 +349,7 @@ class SalesQuery:
             today_expenses_qr=float(expenses_qr),
             today_refunds_cash=float(refunds_cash),
             today_refunds_qr=float(refunds_qr),
+            today_change_qr=float(change_qr_out),
             expected_drawer_cash=float(expected_cash),
             expected_bank_qr=float(expected_qr)
         )
@@ -408,31 +421,72 @@ class SalesQuery:
                 notes=r.issue_description
             ))
 
-        # 3. Liquidaciones Finales de Taller (RepairOrder entregadas)
+        # 3. Liquidaciones Finales de Taller y Cambios Entregados (Efectivo / QR)
         deliveries_qs = RepairOrder.objects.filter(
             delivered_at__gte=start_dt,
             delivered_at__lte=end_dt
         ).filter(
-            Q(final_payment_cash__gt=0) | Q(final_payment_qr__gt=0)
+            Q(final_payment_cash__gt=0) | Q(final_payment_qr__gt=0) | Q(change_amount__gt=0)
         ).select_related('client', 'device')
 
         for r in deliveries_qs:
-            c_in = float(r.final_payment_cash)
-            q_in = float(r.final_payment_qr)
-            entries.append(LedgerEntryType(
-                id=f"REP-FIN-{r.ticket_number}",
-                timestamp=r.delivered_at.isoformat(),
-                entry_type="ENTREGA_TALLER",
-                concept=f"Liquidación Final - Orden {r.ticket_number} ({r.device.brand} {r.device.model} - {r.client.full_name})",
-                reference_code=r.ticket_number,
-                cash_in=c_in,
-                qr_in=q_in,
-                cash_out=0.0,
-                qr_out=0.0,
-                net_amount=c_in + q_in,
-                user_or_tech="Taller / Entrega",
-                notes=r.technician_notes or "Entrega final de equipo reparado"
-            ))
+            raw_c_in = float(r.final_payment_cash)
+            raw_q_in = float(r.final_payment_qr)
+            chg = float(getattr(r, 'change_amount', 0) or 0)
+            chg_method = getattr(r, 'change_method', 'EFECTIVO') or 'EFECTIVO'
+            base_note = r.technician_notes or "Entrega final de equipo reparado"
+
+            if chg > 0 and chg_method == 'EFECTIVO' and raw_c_in >= chg:
+                # Cambio entregado desde la misma gaveta sobre billete en efectivo: registrar ingreso neto en caja
+                net_c_in = raw_c_in - chg
+                if net_c_in > 0 or raw_q_in > 0:
+                    entries.append(LedgerEntryType(
+                        id=f"REP-FIN-{r.ticket_number}",
+                        timestamp=r.delivered_at.isoformat(),
+                        entry_type="ENTREGA_TALLER",
+                        concept=f"Liquidación Final - Orden {r.ticket_number} ({r.device.brand} {r.device.model} - {r.client.full_name})",
+                        reference_code=r.ticket_number,
+                        cash_in=net_c_in,
+                        qr_in=raw_q_in,
+                        cash_out=0.0,
+                        qr_out=0.0,
+                        net_amount=net_c_in + raw_q_in,
+                        user_or_tech="Taller / Entrega",
+                        notes=f"Recibido Ef: Bs. {raw_c_in:.2f} | Cambio Ef: Bs. {chg:.2f} — {base_note}"
+                    ))
+            else:
+                if raw_c_in > 0 or raw_q_in > 0:
+                    chg_label = f" (Cambio de Bs. {chg:.2f} dado por {'QR / Banco' if chg_method == 'QR' else 'Efectivo'})" if chg > 0 else ""
+                    entries.append(LedgerEntryType(
+                        id=f"REP-FIN-{r.ticket_number}",
+                        timestamp=r.delivered_at.isoformat(),
+                        entry_type="ENTREGA_TALLER",
+                        concept=f"Liquidación Final - Orden {r.ticket_number} ({r.device.brand} {r.device.model} - {r.client.full_name})",
+                        reference_code=r.ticket_number,
+                        cash_in=raw_c_in,
+                        qr_in=raw_q_in,
+                        cash_out=0.0,
+                        qr_out=0.0,
+                        net_amount=raw_c_in + raw_q_in,
+                        user_or_tech="Taller / Entrega",
+                        notes=f"{base_note}{chg_label}"
+                    ))
+                if chg > 0:
+                    is_chg_qr = (chg_method == 'QR')
+                    entries.append(LedgerEntryType(
+                        id=f"REP-CHG-{r.ticket_number}",
+                        timestamp=r.delivered_at.isoformat(),
+                        entry_type="CAMBIO_CLIENTE",
+                        concept=f"Cambio / Vuelto por {'QR / Banco' if is_chg_qr else 'Efectivo'} - Orden {r.ticket_number} ({r.client.full_name})",
+                        reference_code=r.ticket_number,
+                        cash_in=0.0,
+                        qr_in=0.0,
+                        cash_out=0.0 if is_chg_qr else chg,
+                        qr_out=chg if is_chg_qr else 0.0,
+                        net_amount=-chg,
+                        user_or_tech="Caja / Entrega",
+                        notes=f"Vuelto devuelto vía {'QR / Banco' if is_chg_qr else 'Efectivo'} sobre pago recibido de Bs. {(raw_c_in + raw_q_in):.2f}"
+                    ))
 
         # 4. Compras de Repuestos a Casetas / Proveedores Externos (por fecha real de registro/compra)
         parts_qs = RepairPartItem.objects.filter(
@@ -522,8 +576,9 @@ class SalesQuery:
         tot_qr_in = sum(e.qr_in for e in entries)
         tot_cash_out = sum(e.cash_out for e in entries)
         tot_qr_out = sum(e.qr_out for e in entries)
-        tot_revenue = tot_cash_in + tot_qr_in
-        tot_expenses = tot_cash_out + tot_qr_out
+        tot_change_out = sum((e.cash_out + e.qr_out) for e in entries if e.entry_type == "CAMBIO_CLIENTE")
+        tot_revenue = (tot_cash_in + tot_qr_in) - tot_change_out
+        tot_expenses = (tot_cash_out + tot_qr_out) - tot_change_out
         net_prof = tot_revenue - tot_expenses
         net_c = tot_cash_in - tot_cash_out
         net_q = tot_qr_in - tot_qr_out
@@ -601,8 +656,17 @@ class SalesMutation:
         deposits_qr = sum((r.deposit_qr for r in session_repairs_deposits), Decimal('0'))
 
         session_deliveries = RepairOrder.objects.filter(delivered_at__gte=start_dt, delivered_at__lte=now)
-        deliveries_cash = sum((r.final_payment_cash for r in session_deliveries), Decimal('0'))
+        deliveries_cash_gross = sum((r.final_payment_cash for r in session_deliveries), Decimal('0'))
         deliveries_qr = sum((r.final_payment_qr for r in session_deliveries), Decimal('0'))
+        change_cash_out = sum(
+            (r.change_amount for r in session_deliveries if getattr(r, 'change_amount', 0) > 0 and getattr(r, 'change_method', 'EFECTIVO') == 'EFECTIVO'),
+            Decimal('0')
+        )
+        change_qr_out = sum(
+            (r.change_amount for r in session_deliveries if getattr(r, 'change_amount', 0) > 0 and getattr(r, 'change_method', 'EFECTIVO') == 'QR'),
+            Decimal('0')
+        )
+        deliveries_cash = deliveries_cash_gross - change_cash_out
         refunds_cash = sum((r.deposit_refunded for r in session_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
         refunds_qr = sum((r.deposit_refunded for r in session_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'QR'), Decimal('0'))
 
@@ -630,6 +694,7 @@ class SalesMutation:
         session.expenses_qr = auto_expenses_qr
         session.deposit_refunds_cash = refunds_cash
         session.deposit_refunds_qr = refunds_qr
+        session.change_qr_out = change_qr_out
 
         actual_c = Decimal(str(actual_cash))
         session.actual_cash = actual_c
@@ -752,8 +817,17 @@ class SalesMutation:
         deposits_qr = sum((r.deposit_qr for r in today_repairs_deposits), Decimal('0'))
 
         today_deliveries = RepairOrder.objects.filter(delivered_at__gte=today_start)
-        deliveries_cash = sum((r.final_payment_cash for r in today_deliveries), Decimal('0'))
+        deliveries_cash_gross = sum((r.final_payment_cash for r in today_deliveries), Decimal('0'))
         deliveries_qr = sum((r.final_payment_qr for r in today_deliveries), Decimal('0'))
+        change_cash_out = sum(
+            (r.change_amount for r in today_deliveries if getattr(r, 'change_amount', 0) > 0 and getattr(r, 'change_method', 'EFECTIVO') == 'EFECTIVO'),
+            Decimal('0')
+        )
+        change_qr_out = sum(
+            (r.change_amount for r in today_deliveries if getattr(r, 'change_amount', 0) > 0 and getattr(r, 'change_method', 'EFECTIVO') == 'QR'),
+            Decimal('0')
+        )
+        deliveries_cash = deliveries_cash_gross - change_cash_out
         refunds_cash = sum((r.deposit_refunded for r in today_deliveries if r.deposit_refunded > 0), Decimal('0'))
 
         repairs_cash = deposits_cash + deliveries_cash
@@ -772,7 +846,7 @@ class SalesMutation:
             expenses_cash=expenses_cash,
             deposit_refunds_cash=refunds_cash,
             actual_cash=actual_cash,
-            expected_qr_total=sales_qr + repairs_qr,
+            expected_qr_total=(sales_qr + repairs_qr) - change_qr_out,
             receipt_minio_key=input.receipt_minio_key,
             closed_by=user
         )

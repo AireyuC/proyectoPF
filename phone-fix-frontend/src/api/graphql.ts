@@ -135,6 +135,8 @@ export const GET_REPAIR_ORDERS = gql`
       depositDate
       finalPaymentCash
       finalPaymentQr
+      changeAmount
+      changeMethod
       totalCollected
       remainingBalance
       costCashOut
@@ -209,6 +211,8 @@ export const GET_REPAIR_ORDER = gql`
       depositDate
       finalPaymentCash
       finalPaymentQr
+      changeAmount
+      changeMethod
       totalCollected
       remainingBalance
       costCashOut
@@ -344,6 +348,8 @@ export const DELIVER_REPAIR_ORDER = gql`
     $warranty: String
     $warrantyCustomNotes: String
     $accessoriesNotes: String
+    $changeAmount: Float
+    $changeMethod: String
   ) {
     deliverRepairOrder(
       ticketNumber: $ticketNumber
@@ -353,6 +359,8 @@ export const DELIVER_REPAIR_ORDER = gql`
       warranty: $warranty
       warrantyCustomNotes: $warrantyCustomNotes
       accessoriesNotes: $accessoriesNotes
+      changeAmount: $changeAmount
+      changeMethod: $changeMethod
     ) {
       id
       ticketNumber
@@ -360,6 +368,10 @@ export const DELIVER_REPAIR_ORDER = gql`
       statusDisplay
       warranty
       warrantyExpiresAt
+      finalPaymentCash
+      finalPaymentQr
+      changeAmount
+      changeMethod
       totalCollected
       remainingBalance
       profit
@@ -586,6 +598,7 @@ export const GET_DRAWER_SUMMARY = gql`
       todayExpensesQr
       todayRefundsCash
       todayRefundsQr
+      todayChangeQr
       expectedDrawerCash
       expectedBankQr
     }
@@ -622,6 +635,7 @@ export const GET_CASH_CLOSES = gql`
       expensesQr
       depositRefundsCash
       depositRefundsQr
+      changeQrOut
       expectedCash
       actualCash
       difference
@@ -653,6 +667,7 @@ export const GET_CURRENT_CASH_SESSION = gql`
       expensesQr
       depositRefundsCash
       depositRefundsQr
+      changeQrOut
       expectedCash
       actualCash
       difference
@@ -714,6 +729,7 @@ export const GET_CASH_SESSIONS = gql`
       expensesQr
       depositRefundsCash
       depositRefundsQr
+      changeQrOut
       expectedCash
       actualCash
       difference
