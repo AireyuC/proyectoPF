@@ -44,6 +44,7 @@ import {
 } from '../../../api/graphql';
 import { formatMoney, createWhatsAppLink } from '../../../utils/format';
 import { useAuth } from '../../../context/AuthContext';
+import { normalizeMediaUrl } from '../../../utils/network';
 
 const GET_DEVICE_BRAND_PRESETS = gql`
   query GetDeviceBrandPresets {
@@ -2180,7 +2181,7 @@ export const NewOrderPage: React.FC = () => {
             <div className="space-y-3">
               {createdOrder.invoicePdfUrl ? (
                 <a
-                  href={createdOrder.invoicePdfUrl}
+                  href={normalizeMediaUrl(createdOrder.invoicePdfUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="w-full py-3 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/50 text-cyan-300 font-extrabold rounded-xl flex items-center justify-center gap-2 text-xs transition-all cursor-pointer"
@@ -2204,7 +2205,7 @@ export const NewOrderPage: React.FC = () => {
                           invoiceNumber: updated.invoiceNumber,
                           invoicePdfUrl: updated.invoicePdfUrl
                         }));
-                        window.open(updated.invoicePdfUrl, '_blank', 'noopener,noreferrer');
+                        window.open(normalizeMediaUrl(updated.invoicePdfUrl), '_blank', 'noopener,noreferrer');
                       }
                     } catch (err: any) {
                       alert(err.message || 'No se pudo generar el recibo PDF.');

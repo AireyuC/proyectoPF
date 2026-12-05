@@ -37,6 +37,7 @@ import {
 } from '../../../api/graphql';
 import { formatMoney, createWhatsAppLink } from '../../../utils/format';
 import { Can } from '../../../components/auth/Can';
+import { normalizeMediaUrl } from '../../../utils/network';
 
 interface RepairDetailModalProps {
   isOpen: boolean;
@@ -426,7 +427,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
             </div>
             {order.invoicePdfUrl && (
               <a
-                href={order.invoicePdfUrl}
+                href={normalizeMediaUrl(order.invoicePdfUrl)}
                 target="_blank"
                 rel="noreferrer"
                 className="px-3.5 py-1.5 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 rounded-xl font-bold text-xs flex items-center gap-1.5 shrink-0 transition"
@@ -1561,7 +1562,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 {order.invoicePdfUrl && (
                   <a
-                    href={order.invoicePdfUrl}
+                    href={normalizeMediaUrl(order.invoicePdfUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-4 py-2.5 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/50 text-cyan-300 font-extrabold rounded-xl text-xs flex items-center gap-2 transition shadow-lg shadow-cyan-500/10 cursor-pointer"
