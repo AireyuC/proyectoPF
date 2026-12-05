@@ -187,6 +187,7 @@ class RepairPartItem(models.Model):
     supplier = models.ForeignKey(Supplier, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Proveedor Externo")
     payment_method = models.CharField(max_length=10, choices=[('EFECTIVO', 'Efectivo (Caja Chica)'), ('QR', 'Transferencia / QR')], default='EFECTIVO', verbose_name="Canal de Egreso / Pago")
     is_paid = models.BooleanField(default=False, verbose_name="¿Ya se pagó al proveedor?")
+    adds_to_total = models.BooleanField(default=False, verbose_name="¿Suma al total a cobrar al cliente?")
     created_at = models.DateTimeField(default=timezone.now, verbose_name="Fecha de Registro / Compra")
 
     class Meta:

@@ -620,11 +620,20 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
     # =========================================================================
     # 5. FILA 3: ACCESORIOS ADQUIRIDOS (IZQ) | DETALLE TÉCNICO PHONE FIX (DER)
     # =========================================================================
-    acc_txt = _safe_text(getattr(order, 'accessories_notes', None), 320)
-
     # Desglose financiero seguro (usa SIEMPRE part.price al cliente, NUNCA part.cost privado de caseta)
     parts_list = list(order.parts.all())
-    parts_names = ", ".join(p.name for p in parts_list if p.name)
+    extra_items = [p for p in parts_list if getattr(p, 'adds_to_total', False)]
+    repair_parts = [p for p in parts_list if not getattr(p, 'adds_to_total', False)]
+
+    manual_acc = (getattr(order, 'accessories_notes', None) or '').strip()
+    extra_acc_str = ", ".join(
+        f"{p.name} (Bs. {p.price:.2f})" if p.price > 0 else p.name
+        for p in extra_items if p.name
+    )
+    combined_acc = " | ".join(x for x in (manual_acc, extra_acc_str) if x)
+    acc_txt = _safe_text(combined_acc, 320)
+
+    parts_names = ", ".join(p.name for p in (repair_parts or parts_list) if p.name)
     parts_client_sum = sum((p.price for p in parts_list), Decimal('0'))
     est_total = order.estimated_total or Decimal('0')
     initial_dep = (order.deposit_cash or Decimal('0')) + (order.deposit_qr or Decimal('0'))

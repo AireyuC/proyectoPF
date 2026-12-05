@@ -160,6 +160,7 @@ export const GET_REPAIR_ORDERS = gql`
         cost
         price
         isPaid
+        addsToTotal
         paymentMethod
         supplierName
         createdAt
@@ -236,6 +237,7 @@ export const GET_REPAIR_ORDER = gql`
         cost
         price
         isPaid
+        addsToTotal
         paymentMethod
         supplierName
         createdAt
@@ -310,6 +312,7 @@ export const ADD_REPAIR_PART = gql`
       sourceType
       cost
       price
+      addsToTotal
       paymentMethod
       supplierName
       createdAt
@@ -322,6 +325,8 @@ export const REMOVE_REPAIR_PART = gql`
     removeRepairPart(partId: $partId) {
       id
       ticketNumber
+      estimatedTotal
+      remainingBalance
       costCashOut
       profit
       parts {
@@ -331,6 +336,7 @@ export const REMOVE_REPAIR_PART = gql`
         cost
         price
         isPaid
+        addsToTotal
         paymentMethod
         supplierName
         createdAt

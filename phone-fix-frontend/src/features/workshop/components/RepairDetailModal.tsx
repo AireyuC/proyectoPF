@@ -78,6 +78,8 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   // Referencias para evitar reseteos de formulario al refrescar repuestos
   const lastTicketRef = React.useRef<string | null>(null);
   const wasOpenRef = React.useRef<boolean>(false);
+  const lastSyncedRemainingRef = React.useRef<number | null>(null);
+  const lastSyncedEstimatedRef = React.useRef<number | null>(null);
   
   // Estado de Liquidación / Entrega y Cambio (Efectivo / QR)
   const [finalCash, setFinalCash] = useState<number | ''>(order?.remainingBalance || 0);
@@ -138,6 +140,8 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
     if (order && (isNewOpen || isDifferentTicket)) {
       wasOpenRef.current = true;
       lastTicketRef.current = order.ticketNumber;
+      lastSyncedEstimatedRef.current = Number(order.estimatedTotal || 0);
+      lastSyncedRemainingRef.current = Number(order.remainingBalance || 0);
 
       setTechNotes(order.technicianNotes || '');
       setAuthorizedWork(order.authorizedWork || '');
@@ -169,6 +173,22 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       } else {
         setActiveTab('GENERAL');
       }
+    } else if (order && wasOpenRef.current && !isDifferentTicket) {
+      // Si se agregó o eliminó un accesorio/extra que cambió el total o saldo pendiente con el modal abierto,
+      // sincronizar automáticamente el monto en Tab 3 (Liquidación & Recibo)
+      const nextEst = Number(order.estimatedTotal || 0);
+      const nextRem = Number(order.remainingBalance || 0);
+      if (lastSyncedEstimatedRef.current !== nextEst) {
+        lastSyncedEstimatedRef.current = nextEst;
+        setQuoteAmount(nextEst);
+      }
+      if (lastSyncedRemainingRef.current !== nextRem) {
+        lastSyncedRemainingRef.current = nextRem;
+        setFinalCash(nextRem);
+        setFinalQr(0);
+        setHasChange(false);
+        setChangeMethod('EFECTIVO');
+      }
     }
   }, [isOpen, order]);
 
@@ -177,6 +197,10 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   // Cálculos de Techo Presupuestario y Margen en Vivo
   const agreedBudget = Number(order.estimatedTotal || 0);
   const totalPartsCost = (order.parts || []).reduce((acc: number, p: any) => acc + Number(p.cost || 0), 0);
+  const extraAddedToTotal = (order.parts || []).reduce(
+    (acc: number, p: any) => acc + (p.addsToTotal ? Number(p.price || 0) : 0),
+    0
+  );
   const currentProfit = Number(quoteAmount || 0) - totalPartsCost;
   const grossProfit = currentProfit;
   const isOverBudget = Number(quoteAmount || 0) > 0 && totalPartsCost > Number(quoteAmount || 0);
@@ -275,7 +299,10 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
 
   const handleRemovePart = async (part: any) => {
     if (isOrderClosed) return;
-    if (!window.confirm(`¿Eliminar "${part.name}" (${formatMoney(part.cost)}) de esta orden? Si era de almacén con stock controlado, se restaurará la unidad automáticamente.`)) {
+    const extraMsg = part.addsToTotal && Number(part.price || 0) > 0
+      ? ` También se restará ${formatMoney(part.price)} del total a cobrar al cliente.`
+      : '';
+    if (!window.confirm(`¿Eliminar "${part.name}" de esta orden?${extraMsg} Si era de almacén con stock controlado, se restaurará la unidad automáticamente.`)) {
       return;
     }
     try {
@@ -1459,7 +1486,18 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                           </div>
                         </td>
                         <td className="p-3 font-mono text-red-400">{formatMoney(p.cost)}</td>
-                        <td className="p-3 font-mono font-bold text-[#00E5FF]">{formatMoney(p.price)}</td>
+                        <td className="p-3 font-mono font-bold text-[#00E5FF]">
+                          <div>{formatMoney(p.price)}</div>
+                          {p.addsToTotal ? (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                              + Suma al cobro
+                            </span>
+                          ) : (
+                            <span className="inline-block mt-0.5 text-[9px] text-slate-500 font-normal">
+                              Incluido en presupuesto
+                            </span>
+                          )}
+                        </td>
                         {!isOrderClosed && (
                           <td className="p-3 text-right">
                             <button
@@ -1593,6 +1631,11 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
               <div>
                 <span className="text-[#94A3B8] block text-[11px]">Total Cotizado / Acordado:</span>
                 <span className="font-extrabold text-white text-lg">{formatMoney(order.estimatedTotal)}</span>
+                {extraAddedToTotal > 0 && (
+                  <span className="block text-[10px] text-cyan-300 font-semibold mt-0.5">
+                    Incluye +{formatMoney(extraAddedToTotal)} en extras/accesorios
+                  </span>
+                )}
               </div>
               <div>
                 <span className="text-[#94A3B8] block text-[11px]">Seña Pagada al Ingresar:</span>
@@ -1900,6 +1943,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         ticketNumber={order.ticketNumber}
         budgetCap={agreedBudget}
         currentCost={totalPartsCost}
+        defaultAddToTotal={isRetiroPhase}
         onSuccess={onRefresh}
       />
 

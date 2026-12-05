@@ -162,6 +162,7 @@ class RepairPartItemType:
     cost: float
     price: float
     is_paid: bool
+    adds_to_total: bool
     payment_method: str
     supplier_name: Optional[str]
     product_name: Optional[str]
@@ -176,6 +177,7 @@ class RepairPartItemType:
             cost=float(p.cost),
             price=float(p.price),
             is_paid=p.is_paid,
+            adds_to_total=bool(getattr(p, 'adds_to_total', False)),
             payment_method=getattr(p, 'payment_method', 'EFECTIVO') or 'EFECTIVO',
             supplier_name=p.supplier.name if p.supplier else None,
             product_name=p.product.name if p.product else None,
@@ -332,6 +334,7 @@ class AddRepairPartInput:
     supplier_id: Optional[int] = None
     is_paid: bool = False
     payment_method: str = "EFECTIVO"
+    adds_to_total: bool = False
 
 @strawberry.type
 class WorkshopQuery:
@@ -593,14 +596,19 @@ class WorkshopMutation:
                 supplier=supplier,
                 payment_method=input.payment_method or "EFECTIVO",
                 is_paid=input.is_paid,
+                adds_to_total=bool(input.adds_to_total),
                 created_at=timezone.now()
             )
 
-            # Recalcular costo de caja chica de la orden
+            # Si es un accesorio o extra adicional al presupuesto, sumar su precio al total a cobrar
+            if part.adds_to_total and part.price > 0:
+                order.estimated_total = (order.estimated_total or Decimal('0')) + part.price
+
+            # Recalcular costo de caja chica y ganancia de la orden
             total_parts_cost = sum((p.cost for p in order.parts.all()), Decimal('0'))
             order.cost_cash_out = total_parts_cost
             order.profit = order.calculate_profit()
-            order.save(update_fields=['cost_cash_out', 'profit'])
+            order.save(update_fields=['estimated_total', 'cost_cash_out', 'profit'])
 
         return RepairPartItemType.from_model(part)
 
@@ -629,12 +637,18 @@ class WorkshopMutation:
                     locked_prod.stock = locked_prod.stock + 1
                     locked_prod.save(update_fields=['stock'])
 
+            was_added_to_total = bool(getattr(part, 'adds_to_total', False))
+            part_price = part.price or Decimal('0')
+
             part.delete()
+
+            if was_added_to_total and part_price > 0:
+                order.estimated_total = max(Decimal('0'), (order.estimated_total or Decimal('0')) - part_price)
 
             total_parts_cost = sum((p.cost for p in order.parts.all()), Decimal('0'))
             order.cost_cash_out = total_parts_cost
             order.profit = order.calculate_profit()
-            order.save(update_fields=['cost_cash_out', 'profit'])
+            order.save(update_fields=['estimated_total', 'cost_cash_out', 'profit'])
 
         order.refresh_from_db()
         return RepairOrderType.from_model(order)
