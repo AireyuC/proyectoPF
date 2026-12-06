@@ -6,7 +6,7 @@ from django.db import connection, transaction
 
 from clients.models import Client
 from inventory.models import Product
-from sales.models import CashClose, CashSession, Sale, SaleItem
+from sales.models import CashClose, CashMovement, CashSession, Sale, SaleItem
 from staff.models import Role, User
 from workshop.invoices import ensure_bucket_exists, get_s3_client
 from workshop.models import (
@@ -67,6 +67,7 @@ class Command(BaseCommand):
             Device,
             SaleItem,
             Sale,
+            CashMovement,
             CashClose,
             CashSession,
             Client,

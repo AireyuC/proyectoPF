@@ -5,7 +5,7 @@ from datetime import datetime, date, timedelta
 from django.utils import timezone
 from django.db import transaction
 from django.db.models import Sum, Q
-from .models import Sale, SaleItem, CashClose, CashSession, assert_cash_session_open
+from .models import Sale, SaleItem, CashClose, CashSession, CashMovement, assert_cash_session_open
 from inventory.models import Product
 from workshop.models import RepairOrder, RepairPartItem
 from core.auth_graphql import get_user_from_jwt, require_auth, require_perm
@@ -220,6 +220,31 @@ class CashSessionType:
 
 
 @strawberry.type
+class CashMovementType:
+    id: int
+    cash_session_id: int
+    movement_type: str
+    payment_method: str
+    amount: float
+    description: str
+    created_by_name: str
+    created_at: str
+
+    @classmethod
+    def from_model(cls, m: CashMovement) -> "CashMovementType":
+        return cls(
+            id=m.id,
+            cash_session_id=m.cash_session_id,
+            movement_type=m.movement_type,
+            payment_method=m.payment_method,
+            amount=float(m.amount),
+            description=m.description,
+            created_by_name=m.created_by.username if m.created_by else "Sistema",
+            created_at=m.created_at.isoformat() if m.created_at else "",
+        )
+
+
+@strawberry.type
 class DrawerSummaryType:
     date: str
     initial_cash: float
@@ -230,6 +255,10 @@ class DrawerSummaryType:
     today_repairs_qr: float
     today_expenses_cash: float
     today_expenses_qr: float
+    today_movements_expenses_cash: float
+    today_movements_expenses_qr: float
+    today_transfer_qr_to_cash: float
+    today_transfer_cash_to_qr: float
     today_refunds_cash: float
     today_refunds_qr: float
     today_change_qr: float
@@ -275,6 +304,18 @@ class SalesQuery:
         require_auth(info)
         qs = CashSession.objects.select_related('opened_by', 'closed_by').all().order_by('-opened_at')[:limit]
         return [CashSessionType.from_model(s) for s in qs]
+
+    @strawberry.field
+    def cash_movements(self, info: strawberry.Info, session_id: Optional[int] = None) -> List[CashMovementType]:
+        require_auth(info)
+        if session_id:
+            qs = CashMovement.objects.select_related('created_by').filter(cash_session_id=session_id).order_by('-created_at')
+        else:
+            active = CashSession.get_active_session()
+            if not active:
+                return []
+            qs = CashMovement.objects.select_related('created_by').filter(cash_session=active).order_by('-created_at')
+        return [CashMovementType.from_model(m) for m in qs]
 
     @strawberry.field
     def sales(self, info: strawberry.Info, limit: Optional[int] = 50) -> List[SaleType]:
@@ -348,11 +389,34 @@ class SalesQuery:
         expenses_cash = sum((p.cost for p in parts_session_qs if getattr(p, 'payment_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
         expenses_qr = sum((p.cost for p in parts_session_qs if getattr(p, 'payment_method', 'EFECTIVO') == 'QR'), Decimal('0'))
 
+        # 6. Movimientos de Caja Chica de la sesión activa (Gastos del Día y Traspasos QR <-> Efectivo)
+        if active_session:
+            session_movements = list(CashMovement.objects.filter(cash_session=active_session))
+        else:
+            session_movements = []
+
+        mov_exp_cash = sum(
+            (m.amount for m in session_movements if m.movement_type == CashMovement.MovementType.GASTO and m.payment_method == 'EFECTIVO'),
+            Decimal('0')
+        )
+        mov_exp_qr = sum(
+            (m.amount for m in session_movements if m.movement_type == CashMovement.MovementType.GASTO and m.payment_method == 'QR'),
+            Decimal('0')
+        )
+        transfer_qr_to_cash = sum(
+            (m.amount for m in session_movements if m.movement_type == CashMovement.MovementType.TRASPASO_QR_A_EFECTIVO),
+            Decimal('0')
+        )
+        transfer_cash_to_qr = sum(
+            (m.amount for m in session_movements if m.movement_type == CashMovement.MovementType.TRASPASO_EFECTIVO_A_QR),
+            Decimal('0')
+        )
+
         total_repairs_cash = deposits_cash + deliveries_cash
         total_repairs_qr = deposits_qr + deliveries_qr
 
-        expected_cash = (init_decimal + sales_cash + total_repairs_cash) - (expenses_cash + refunds_cash)
-        expected_qr = (init_qr_decimal + sales_qr + total_repairs_qr) - (expenses_qr + refunds_qr + change_qr_out)
+        expected_cash = (init_decimal + sales_cash + total_repairs_cash + transfer_qr_to_cash) - (expenses_cash + mov_exp_cash + refunds_cash + transfer_cash_to_qr)
+        expected_qr = (init_qr_decimal + sales_qr + total_repairs_qr + transfer_cash_to_qr) - (expenses_qr + mov_exp_qr + refunds_qr + change_qr_out + transfer_qr_to_cash)
 
         return DrawerSummaryType(
             date=today.isoformat(),
@@ -364,6 +428,10 @@ class SalesQuery:
             today_repairs_qr=float(total_repairs_qr),
             today_expenses_cash=float(expenses_cash),
             today_expenses_qr=float(expenses_qr),
+            today_movements_expenses_cash=float(mov_exp_cash),
+            today_movements_expenses_qr=float(mov_exp_qr),
+            today_transfer_qr_to_cash=float(transfer_qr_to_cash),
+            today_transfer_cash_to_qr=float(transfer_cash_to_qr),
             today_refunds_cash=float(refunds_cash),
             today_refunds_qr=float(refunds_qr),
             today_change_qr=float(change_qr_out),
@@ -595,6 +663,61 @@ class SalesQuery:
                 notes=f"{canal_str} — {cs.close_notes}" if cs.close_notes else f"Salidas menores al cierre ({canal_str})"
             ))
 
+        # 7. Movimientos de Caja Chica en Vivo (Gastos del Día y Traspasos QR <-> Efectivo)
+        cash_movs_qs = CashMovement.objects.filter(
+            created_at__gte=start_dt,
+            created_at__lte=end_dt,
+        ).select_related('created_by', 'cash_session')
+
+        for m in cash_movs_qs:
+            amt = float(m.amount)
+            if m.movement_type == CashMovement.MovementType.GASTO:
+                is_qr = (m.payment_method == 'QR')
+                entries.append(LedgerEntryType(
+                    id=f"MOV-GASTO-{m.id}",
+                    timestamp=m.created_at.isoformat(),
+                    entry_type="GASTO_OPERATIVO_CAJA",
+                    concept=f"Gasto del Día: {m.description}",
+                    reference_code=f"CAJA-{m.cash_session_id}",
+                    cash_in=0.0,
+                    qr_in=0.0,
+                    cash_out=0.0 if is_qr else amt,
+                    qr_out=amt if is_qr else 0.0,
+                    net_amount=-amt,
+                    user_or_tech=m.created_by.username if m.created_by else "Caja",
+                    notes=f"Gasto de Caja Chica vía {'QR / Banco' if is_qr else 'Efectivo'} (Sesión #{m.cash_session_id})"
+                ))
+            elif m.movement_type == CashMovement.MovementType.TRASPASO_QR_A_EFECTIVO:
+                entries.append(LedgerEntryType(
+                    id=f"MOV-TRASP-{m.id}",
+                    timestamp=m.created_at.isoformat(),
+                    entry_type="TRASPASO_INTERNO",
+                    concept=f"Traspaso QR → Efectivo: {m.description}",
+                    reference_code=f"TRASP-{m.id}",
+                    cash_in=amt,
+                    qr_in=0.0,
+                    cash_out=0.0,
+                    qr_out=amt,
+                    net_amount=0.0,
+                    user_or_tech=m.created_by.username if m.created_by else "Caja",
+                    notes=f"Movimiento interno (no afecta ganancia): -Bs. {amt:.2f} Banco QR / +Bs. {amt:.2f} Caja Efectivo"
+                ))
+            elif m.movement_type == CashMovement.MovementType.TRASPASO_EFECTIVO_A_QR:
+                entries.append(LedgerEntryType(
+                    id=f"MOV-TRASP-{m.id}",
+                    timestamp=m.created_at.isoformat(),
+                    entry_type="TRASPASO_INTERNO",
+                    concept=f"Traspaso Efectivo → QR: {m.description}",
+                    reference_code=f"TRASP-{m.id}",
+                    cash_in=0.0,
+                    qr_in=amt,
+                    cash_out=amt,
+                    qr_out=0.0,
+                    net_amount=0.0,
+                    user_or_tech=m.created_by.username if m.created_by else "Caja",
+                    notes=f"Movimiento interno (no afecta ganancia): -Bs. {amt:.2f} Caja Efectivo / +Bs. {amt:.2f} Banco QR"
+                ))
+
         # Ordenar por timestamp descendente
         entries.sort(key=lambda e: e.timestamp, reverse=True)
 
@@ -603,8 +726,10 @@ class SalesQuery:
         tot_cash_out = sum(e.cash_out for e in entries)
         tot_qr_out = sum(e.qr_out for e in entries)
         tot_change_out = sum((e.cash_out + e.qr_out) for e in entries if e.entry_type == "CAMBIO_CLIENTE")
-        tot_revenue = (tot_cash_in + tot_qr_in) - tot_change_out
-        tot_expenses = (tot_cash_out + tot_qr_out) - tot_change_out
+        tot_transfer_in = sum((e.cash_in + e.qr_in) for e in entries if e.entry_type == "TRASPASO_INTERNO")
+        tot_transfer_out = sum((e.cash_out + e.qr_out) for e in entries if e.entry_type == "TRASPASO_INTERNO")
+        tot_revenue = (tot_cash_in + tot_qr_in) - tot_change_out - tot_transfer_in
+        tot_expenses = (tot_cash_out + tot_qr_out) - tot_change_out - tot_transfer_out
         net_prof = tot_revenue - tot_expenses
         net_c = tot_cash_in - tot_cash_out
         net_q = tot_qr_in - tot_qr_out
@@ -719,10 +844,21 @@ class SalesMutation:
         )
         auto_expenses_cash = sum((p.cost for p in parts_session_qs if getattr(p, 'payment_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
         auto_expenses_qr = sum((p.cost for p in parts_session_qs if getattr(p, 'payment_method', 'EFECTIVO') == 'QR'), Decimal('0'))
+        # Gastos del día registrados durante la sesión en CashMovement
+        session_movements = list(CashMovement.objects.filter(cash_session=session))
+        mov_exp_cash = sum(
+            (m.amount for m in session_movements if m.movement_type == CashMovement.MovementType.GASTO and m.payment_method == 'EFECTIVO'),
+            Decimal('0')
+        )
+        mov_exp_qr = sum(
+            (m.amount for m in session_movements if m.movement_type == CashMovement.MovementType.GASTO and m.payment_method == 'QR'),
+            Decimal('0')
+        )
+
         manual_exp = Decimal(str(expenses_cash or 0))
         manual_exp_qr = Decimal(str(expenses_qr or 0))
-        total_expenses = auto_expenses_cash + manual_exp
-        total_expenses_qr = auto_expenses_qr + manual_exp_qr
+        total_expenses = auto_expenses_cash + mov_exp_cash + manual_exp
+        total_expenses_qr = auto_expenses_qr + mov_exp_qr + manual_exp_qr
 
         repairs_cash = deposits_cash + deliveries_cash
         repairs_qr = deposits_qr + deliveries_qr
@@ -772,6 +908,62 @@ class SalesMutation:
         )
 
         return CashSessionType.from_model(session)
+
+    @strawberry.mutation
+    def create_cash_movement(
+        self,
+        info: strawberry.Info,
+        movement_type: str,
+        amount: float,
+        description: str,
+        payment_method: Optional[str] = "EFECTIVO"
+    ) -> CashMovementType:
+        """Registra un Gasto del Día (Efectivo o QR) o un Traspaso Interno (QR <-> Efectivo) en la sesión abierta"""
+        user = require_auth(info)
+        session = assert_cash_session_open()
+
+        if amount <= 0:
+            raise ValueError("El monto debe ser mayor a Bs. 0.00.")
+        clean_desc = (description or "").strip()
+        if not clean_desc:
+            raise ValueError("Debe ingresar una descripción o motivo para este movimiento.")
+
+        valid_types = {
+            CashMovement.MovementType.GASTO,
+            CashMovement.MovementType.TRASPASO_QR_A_EFECTIVO,
+            CashMovement.MovementType.TRASPASO_EFECTIVO_A_QR,
+        }
+        norm_type = (movement_type or "").strip().upper()
+        if norm_type not in valid_types:
+            raise ValueError("Tipo de movimiento de caja no válido.")
+
+        norm_method = "QR" if (payment_method or "").upper() == "QR" else "EFECTIVO"
+        if norm_type == CashMovement.MovementType.TRASPASO_QR_A_EFECTIVO:
+            norm_method = "QR"
+        elif norm_type == CashMovement.MovementType.TRASPASO_EFECTIVO_A_QR:
+            norm_method = "EFECTIVO"
+
+        mov = CashMovement.objects.create(
+            cash_session=session,
+            movement_type=norm_type,
+            payment_method=norm_method,
+            amount=Decimal(str(amount)),
+            description=clean_desc,
+            created_by=user
+        )
+        return CashMovementType.from_model(mov)
+
+    @strawberry.mutation
+    def delete_cash_movement(self, info: strawberry.Info, movement_id: int) -> bool:
+        """Elimina un gasto o traspaso cargado por error mientras la sesión de caja sigue abierta"""
+        require_auth(info)
+        mov = CashMovement.objects.select_related('cash_session').filter(id=movement_id).first()
+        if not mov:
+            return False
+        if mov.cash_session.status != CashSession.Status.ABIERTA:
+            raise PermissionError("No se puede eliminar un movimiento perteneciente a una sesión de caja ya cerrada.")
+        mov.delete()
+        return True
 
     @strawberry.mutation
     def create_sale(self, info: strawberry.Info, input: CreateSaleInput) -> SaleType:

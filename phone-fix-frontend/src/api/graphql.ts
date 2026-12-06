@@ -603,6 +603,10 @@ export const GET_DRAWER_SUMMARY = gql`
       todayRepairsQr
       todayExpensesCash
       todayExpensesQr
+      todayMovementsExpensesCash
+      todayMovementsExpensesQr
+      todayTransferQrToCash
+      todayTransferCashToQr
       todayRefundsCash
       todayRefundsQr
       todayChangeQr
@@ -770,6 +774,52 @@ export const GET_CASH_SESSIONS = gql`
       actualQr
       differenceQr
     }
+  }
+`;
+
+export const GET_CASH_MOVEMENTS = gql`
+  query GetCashMovements($sessionId: Int) {
+    cashMovements(sessionId: $sessionId) {
+      id
+      cashSessionId
+      movementType
+      paymentMethod
+      amount
+      description
+      createdByName
+      createdAt
+    }
+  }
+`;
+
+export const CREATE_CASH_MOVEMENT = gql`
+  mutation CreateCashMovement(
+    $movementType: String!
+    $amount: Float!
+    $description: String!
+    $paymentMethod: String
+  ) {
+    createCashMovement(
+      movementType: $movementType
+      amount: $amount
+      description: $description
+      paymentMethod: $paymentMethod
+    ) {
+      id
+      cashSessionId
+      movementType
+      paymentMethod
+      amount
+      description
+      createdByName
+      createdAt
+    }
+  }
+`;
+
+export const DELETE_CASH_MOVEMENT = gql`
+  mutation DeleteCashMovement($movementId: Int!) {
+    deleteCashMovement(movementId: $movementId)
   }
 `;
 

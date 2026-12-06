@@ -13,6 +13,10 @@ import {
   Unlock,
   KeyRound,
   ArrowDownLeft,
+  ArrowLeftRight,
+  Plus,
+  Trash2,
+  X,
   ShieldAlert,
   Info
 } from 'lucide-react';
@@ -21,7 +25,10 @@ import {
   GET_CURRENT_CASH_SESSION, 
   OPEN_CASH_SESSION, 
   CLOSE_CASH_SESSION, 
-  GET_CASH_SESSIONS 
+  GET_CASH_SESSIONS,
+  GET_CASH_MOVEMENTS,
+  CREATE_CASH_MOVEMENT,
+  DELETE_CASH_MOVEMENT
 } from '../../../api/graphql';
 import { formatMoney } from '../../../utils/format';
 import { FinancialMetricsHelpModal, type MetricKey } from '../components/FinancialMetricsHelpModal';
@@ -42,6 +49,14 @@ export const CashClosePage: React.FC = () => {
   const [openSuccess, setOpenSuccess] = useState<any | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [helpMetricKey, setHelpMetricKey] = useState<MetricKey | null>(null);
+
+  // Estado Movimientos de Caja Chica (Gasto del Día y Traspaso QR <-> Efectivo)
+  const [movementModalMode, setMovementModalMode] = useState<'GASTO' | 'TRASPASO' | null>(null);
+  const [movAmount, setMovAmount] = useState<number | ''>('');
+  const [movDescription, setMovDescription] = useState('');
+  const [movChannel, setMovChannel] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
+  const [transferDirection, setTransferDirection] = useState<'TRASPASO_QR_A_EFECTIVO' | 'TRASPASO_EFECTIVO_A_QR'>('TRASPASO_QR_A_EFECTIVO');
+  const [movError, setMovError] = useState('');
 
   // GraphQL: Sesión de Caja Activa
   const { 
@@ -73,18 +88,29 @@ export const CashClosePage: React.FC = () => {
     fetchPolicy: 'network-only'
   });
 
+  // GraphQL: Movimientos de caja chica de la sesión activa
+  const { data: movementsData, refetch: refetchMovements } = useQuery<any>(GET_CASH_MOVEMENTS, {
+    skip: !isCajaOpen,
+    fetchPolicy: 'network-only'
+  });
+
   // Mutaciones
   const [openSessionMutation, { loading: openingSession }] = useMutation<any>(OPEN_CASH_SESSION);
   const [closeSessionMutation, { loading: closingSession }] = useMutation<any>(CLOSE_CASH_SESSION);
+  const [createMovementMutation, { loading: creatingMovement }] = useMutation<any>(CREATE_CASH_MOVEMENT);
+  const [deleteMovementMutation, { loading: deletingMovement }] = useMutation<any>(DELETE_CASH_MOVEMENT);
+
+  const sessionMovements: any[] = movementsData?.cashMovements || [];
 
   const summary = drawerData?.activeDrawerSummary;
   const manualExtraExpenses = Number(expensesCash || 0);
   const manualExtraExpensesQr = Number(expensesQr || 0);
   const expectedCash = (summary ? summary.expectedDrawerCash : 0) - manualExtraExpenses;
   const expectedQr = (summary ? summary.expectedBankQr : 0) - manualExtraExpensesQr;
-  const totalQrOutflows = (summary?.todayExpensesQr || 0) + (summary?.todayRefundsQr || 0) + (summary?.todayChangeQr || 0) + manualExtraExpensesQr;
+  const totalQrOutflows = (summary?.todayExpensesQr || 0) + (summary?.todayMovementsExpensesQr || 0) + (summary?.todayRefundsQr || 0) + (summary?.todayChangeQr || 0) + (summary?.todayTransferQrToCash || 0) + manualExtraExpensesQr;
   const netWorkshopCollected = ((summary?.todayRepairsCash || 0) + (summary?.todayRepairsQr || 0)) - (summary?.todayChangeQr || 0);
-  const totalSessionOutflows = (summary?.todayExpensesCash || 0) + (summary?.todayRefundsCash || 0) + manualExtraExpenses + manualExtraExpensesQr;
+  const totalDayExpenses = (summary?.todayMovementsExpensesCash || 0) + (summary?.todayMovementsExpensesQr || 0);
+  const totalSessionOutflows = (summary?.todayExpensesCash || 0) + (summary?.todayExpensesQr || 0) + totalDayExpenses + (summary?.todayRefundsCash || 0) + (summary?.todayRefundsQr || 0) + manualExtraExpenses + manualExtraExpensesQr;
   const counted = Number(actualCash || 0);
   const difference = actualCash !== '' ? counted - expectedCash : 0;
   const countedQr = Number(actualQr || 0);
@@ -164,6 +190,57 @@ export const CashClosePage: React.FC = () => {
     refetchSession();
     refetchDrawer();
     refetchHistory();
+    if (isCajaOpen) refetchMovements();
+  };
+
+  const handleOpenMovementModal = (mode: 'GASTO' | 'TRASPASO') => {
+    setMovError('');
+    setMovAmount('');
+    setMovDescription('');
+    setMovChannel('EFECTIVO');
+    setTransferDirection('TRASPASO_QR_A_EFECTIVO');
+    setMovementModalMode(mode);
+  };
+
+  const handleSubmitMovement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMovError('');
+    if (!movAmount || Number(movAmount) <= 0) {
+      setMovError('Ingresa un monto mayor a Bs. 0.00.');
+      return;
+    }
+    if (!movDescription.trim()) {
+      setMovError('Ingresa una descripción o motivo para este movimiento.');
+      return;
+    }
+    try {
+      await createMovementMutation({
+        variables: {
+          movementType: movementModalMode === 'GASTO' ? 'GASTO' : transferDirection,
+          amount: Number(movAmount),
+          description: movDescription.trim(),
+          paymentMethod: movementModalMode === 'GASTO' ? movChannel : undefined
+        }
+      });
+      setMovementModalMode(null);
+      await refetchMovements();
+      await refetchDrawer();
+    } catch (err: any) {
+      setMovError(err.message || 'No se pudo registrar el movimiento.');
+    }
+  };
+
+  const handleDeleteMovement = async (mov: any) => {
+    if (!window.confirm(`¿Eliminar "${mov.description}" (${formatMoney(mov.amount)}) de esta sesión?`)) {
+      return;
+    }
+    try {
+      await deleteMovementMutation({ variables: { movementId: Number(mov.id) } });
+      await refetchMovements();
+      await refetchDrawer();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'No se pudo eliminar el movimiento.');
+    }
   };
 
   return (
@@ -486,10 +563,105 @@ export const CashClosePage: React.FC = () => {
                 {formatMoney(totalSessionOutflows)}
               </p>
               <p className="text-[11px] text-[#64748B]">
-                Caseta: {formatMoney(summary?.todayExpensesCash || 0)} • Menores: {formatMoney(manualExtraExpenses + manualExtraExpensesQr)}
+                Caseta: {formatMoney((summary?.todayExpensesCash || 0) + (summary?.todayExpensesQr || 0))} • Gastos día: {formatMoney(totalDayExpenses + manualExtraExpenses + manualExtraExpensesQr)}
               </p>
             </div>
 
+          </div>
+
+          {/* ======================================================== */}
+          {/* MOVIMIENTOS DE CAJA CHICA: GASTOS DEL DÍA Y TRASPASOS    */}
+          {/* ======================================================== */}
+          <div className="bg-[#0D121F] border border-[#1E293B] rounded-3xl p-5 md:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#1E293B]">
+              <div>
+                <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                  <ArrowLeftRight size={16} className="text-[#00E5FF]" />
+                  <span>Gastos del Día & Traspasos Internos (QR ↔ Efectivo)</span>
+                </h3>
+                <p className="text-[11px] text-[#94A3B8] mt-0.5">
+                  Registra pagos de caja chica (personal, insumos, servicios) con su propia descripción o traspasa saldo entre Banco QR y Efectivo sin afectar tu ganancia.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleOpenMovementModal('GASTO')}
+                  className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <Plus size={14} />
+                  Registrar Gasto del Día
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenMovementModal('TRASPASO')}
+                  className="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <ArrowLeftRight size={14} />
+                  Traspaso QR ↔ Efectivo
+                </button>
+              </div>
+            </div>
+
+            {sessionMovements.length === 0 ? (
+              <div className="py-5 text-center text-xs text-[#64748B] bg-[#131926]/40 rounded-2xl border border-dashed border-[#1E293B]">
+                No hay gastos del día ni traspasos registrados en esta sesión todavía.
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                {sessionMovements.map((m: any) => {
+                  const isExpense = m.movementType === 'GASTO';
+                  const isQrToCash = m.movementType === 'TRASPASO_QR_A_EFECTIVO';
+                  return (
+                    <div
+                      key={m.id}
+                      className="p-3 rounded-xl bg-[#131926] border border-[#1E293B] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                    >
+                      <div className="flex items-start sm:items-center gap-2.5 flex-wrap">
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                          isExpense
+                            ? m.paymentMethod === 'QR'
+                              ? 'bg-purple-500/15 text-purple-300 border-purple-500/30'
+                              : 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                            : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30'
+                        }`}>
+                          {isExpense
+                            ? `Gasto ${m.paymentMethod === 'QR' ? 'QR' : 'Efectivo'}`
+                            : isQrToCash
+                            ? 'Traspaso QR → Ef'
+                            : 'Traspaso Ef → QR'}
+                        </span>
+                        <span className="font-semibold text-white">{m.description}</span>
+                        <span className="text-[10px] text-[#64748B] font-mono">
+                          • {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} ({m.createdByName})
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-3 self-end sm:self-auto">
+                        <span className={`font-mono font-extrabold ${
+                          isExpense ? 'text-rose-400' : 'text-cyan-300'
+                        }`}>
+                          {isExpense
+                            ? `-${formatMoney(m.amount)}`
+                            : isQrToCash
+                            ? `QR -${m.amount.toFixed(0)} / Ef +${m.amount.toFixed(0)}`
+                            : `Ef -${m.amount.toFixed(0)} / QR +${m.amount.toFixed(0)}`}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={deletingMovement}
+                          onClick={() => handleDeleteMovement(m)}
+                          className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 transition cursor-pointer disabled:opacity-40"
+                          title="Eliminar movimiento"
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Formulario de Arqueo y Cierre */}
@@ -793,6 +965,168 @@ export const CashClosePage: React.FC = () => {
             >
               Entendido
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Registrar Gasto del Día / Traspaso Interno QR <-> Efectivo */}
+      {movementModalMode && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="bg-[#0D121F] border border-[#1E293B] rounded-3xl p-6 max-w-md w-full space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-[#1E293B]">
+              <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+                {movementModalMode === 'GASTO' ? (
+                  <>
+                    <ArrowDownLeft size={18} className="text-rose-400" />
+                    <span>Registrar Gasto del Día (Caja Chica)</span>
+                  </>
+                ) : (
+                  <>
+                    <ArrowLeftRight size={18} className="text-[#00E5FF]" />
+                    <span>Traspaso Interno (QR ↔ Efectivo)</span>
+                  </>
+                )}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setMovementModalMode(null)}
+                className="p-1.5 rounded-lg text-[#94A3B8] hover:text-white hover:bg-[#131926] cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitMovement} className="space-y-4 text-xs">
+              {movError && (
+                <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400">
+                  {movError}
+                </div>
+              )}
+
+              {movementModalMode === 'GASTO' ? (
+                <div className="space-y-1.5">
+                  <label className="block text-[#94A3B8] font-semibold">¿De qué canal sale este gasto?</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMovChannel('EFECTIVO')}
+                      className={`py-2.5 px-3 rounded-xl font-bold border transition cursor-pointer ${
+                        movChannel === 'EFECTIVO'
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                          : 'bg-[#131926] text-slate-400 border-[#1E293B] hover:text-white'
+                      }`}
+                    >
+                      💵 Efectivo (Gaveta)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMovChannel('QR')}
+                      className={`py-2.5 px-3 rounded-xl font-bold border transition cursor-pointer ${
+                        movChannel === 'QR'
+                          ? 'bg-purple-500/20 text-purple-300 border-purple-500/40'
+                          : 'bg-[#131926] text-slate-400 border-[#1E293B] hover:text-white'
+                      }`}
+                    >
+                      📱 Banco / QR
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <label className="block text-[#94A3B8] font-semibold">Dirección del Traspaso</label>
+                  <div className="grid grid-cols-1 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTransferDirection('TRASPASO_QR_A_EFECTIVO')}
+                      className={`py-2.5 px-3 rounded-xl font-bold border text-left transition cursor-pointer ${
+                        transferDirection === 'TRASPASO_QR_A_EFECTIVO'
+                          ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                          : 'bg-[#131926] text-slate-400 border-[#1E293B] hover:text-white'
+                      }`}
+                    >
+                      📱 Banco QR → 💵 Caja Efectivo
+                      <span className="block text-[10px] font-normal opacity-80">
+                        Resta del saldo QR y suma a los billetes en caja física
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTransferDirection('TRASPASO_EFECTIVO_A_QR')}
+                      className={`py-2.5 px-3 rounded-xl font-bold border text-left transition cursor-pointer ${
+                        transferDirection === 'TRASPASO_EFECTIVO_A_QR'
+                          ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                          : 'bg-[#131926] text-slate-400 border-[#1E293B] hover:text-white'
+                      }`}
+                    >
+                      💵 Caja Efectivo → 📱 Banco QR
+                      <span className="block text-[10px] font-normal opacity-80">
+                        Resta de los billetes en caja y suma al saldo en Banco QR
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[#94A3B8] font-semibold mb-1.5">Monto (Bs.) *</label>
+                <input
+                  type="number"
+                  min="0.5"
+                  step="0.5"
+                  required
+                  value={movAmount}
+                  onFocus={e => e.target.select()}
+                  onChange={e => setMovAmount(e.target.value === '' ? '' : parseFloat(e.target.value))}
+                  placeholder="0.00"
+                  className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white font-extrabold text-base outline-none focus:border-[#00E5FF]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[#94A3B8] font-semibold mb-1.5">
+                  {movementModalMode === 'GASTO' ? 'Descripción del Gasto *' : 'Motivo del Traspaso *'}
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={movDescription}
+                  onChange={e => setMovDescription(e.target.value)}
+                  placeholder={
+                    movementModalMode === 'GASTO'
+                      ? 'Ej: Pago a Gabriela, Pago a Leo, Alcohol isopropílico...'
+                      : 'Ej: Conversión de saldo QR a sencillo para gaveta'
+                  }
+                  className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
+                />
+              </div>
+
+              {movementModalMode === 'TRASPASO' && (
+                <p className="text-[11px] text-cyan-300/80 bg-cyan-500/10 border border-cyan-500/25 rounded-xl p-2.5">
+                  Este traspaso ajusta tu Efectivo en Caja y tu Saldo en Banco QR al instante, <b>sin alterar tus Gastos ni tu Ganancia Limpia</b> en el Libro Contable.
+                </p>
+              )}
+
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setMovementModalMode(null)}
+                  className="flex-1 py-2.5 bg-[#131926] hover:bg-[#1E293B] text-[#94A3B8] font-bold rounded-xl cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingMovement}
+                  className={`flex-1 py-2.5 font-extrabold rounded-xl cursor-pointer transition disabled:opacity-50 ${
+                    movementModalMode === 'GASTO'
+                      ? 'bg-gradient-to-r from-rose-500 to-red-600 text-white'
+                      : 'bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] text-[#080B11]'
+                  }`}
+                >
+                  {creatingMovement ? 'Guardando...' : 'Confirmar Registro'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

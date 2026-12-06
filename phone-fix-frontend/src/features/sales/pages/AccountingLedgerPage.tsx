@@ -106,6 +106,8 @@ export const AccountingLedgerPage: React.FC = () => {
     let totalCashOut = 0;
     let totalQrOut = 0;
     let totalChangeOut = 0;
+    let totalTransferIn = 0;
+    let totalTransferOut = 0;
 
     filteredEntries.forEach((e: any) => {
       totalCashIn += e.cashIn || 0;
@@ -114,11 +116,14 @@ export const AccountingLedgerPage: React.FC = () => {
       totalQrOut += e.qrOut || 0;
       if (e.entryType === 'CAMBIO_CLIENTE') {
         totalChangeOut += (e.cashOut || 0) + (e.qrOut || 0);
+      } else if (e.entryType === 'TRASPASO_INTERNO') {
+        totalTransferIn += (e.cashIn || 0) + (e.qrIn || 0);
+        totalTransferOut += (e.cashOut || 0) + (e.qrOut || 0);
       }
     });
 
-    const totalRevenue = (totalCashIn + totalQrIn) - totalChangeOut;
-    const totalExpenses = (totalCashOut + totalQrOut) - totalChangeOut;
+    const totalRevenue = (totalCashIn + totalQrIn) - totalChangeOut - totalTransferIn;
+    const totalExpenses = (totalCashOut + totalQrOut) - totalChangeOut - totalTransferOut;
 
     return {
       totalCashIn,
@@ -141,7 +146,7 @@ export const AccountingLedgerPage: React.FC = () => {
     filteredEntries.forEach((e: any) => {
       const code = e.referenceCode?.trim() || e.id;
       if (!map.has(code)) {
-        const isWorkshop = !['VENTA_MOSTRADOR', 'GASTO_OPERATIVO_CAJA'].includes(e.entryType);
+        const isWorkshop = !['VENTA_MOSTRADOR', 'GASTO_OPERATIVO_CAJA', 'TRASPASO_INTERNO'].includes(e.entryType);
         map.set(code, {
           ticketCode: code,
           isWorkshop,
@@ -164,12 +169,16 @@ export const AccountingLedgerPage: React.FC = () => {
       const group = map.get(code)!;
       group.entries.push(e);
       group.entriesCount += 1;
-      group.incomeCash += e.cashIn || 0;
-      group.incomeQr += e.qrIn || 0;
-      if (e.entryType === 'CAMBIO_CLIENTE') {
+      if (e.entryType === 'TRASPASO_INTERNO') {
+        // Traspaso interno: no suma a ingresos cobrados ni a gastos operativos
+      } else if (e.entryType === 'CAMBIO_CLIENTE') {
+        group.incomeCash += e.cashIn || 0;
+        group.incomeQr += e.qrIn || 0;
         group.changeCashOut += e.cashOut || 0;
         group.changeQrOut += e.qrOut || 0;
       } else {
+        group.incomeCash += e.cashIn || 0;
+        group.incomeQr += e.qrIn || 0;
         group.expenseCash += e.cashOut || 0;
         group.expenseQr += e.qrOut || 0;
       }
@@ -302,7 +311,8 @@ export const AccountingLedgerPage: React.FC = () => {
           e.entryType === 'CAMBIO_CLIENTE' ? 'Cambio / Vuelto al Cliente' :
           e.entryType === 'COMPRA_REPUESTO_CASETA' ? 'Compra Repuesto Caseta Externa' :
           e.entryType === 'DEVOLUCION_SEÑA' ? 'Devolución de Seña' :
-          e.entryType === 'GASTO_OPERATIVO_CAJA' ? 'Salidas Menores Cierre de Caja' : e.entryType;
+          e.entryType === 'GASTO_OPERATIVO_CAJA' ? 'Gasto del Día / Caja Chica' :
+          e.entryType === 'TRASPASO_INTERNO' ? 'Traspaso Interno QR <-> Efectivo' : e.entryType;
 
         return [
           `"${e.id}"`,
@@ -374,7 +384,13 @@ export const AccountingLedgerPage: React.FC = () => {
       case 'GASTO_OPERATIVO_CAJA':
         return (
           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-500/15 text-orange-300 border border-orange-500/30 flex items-center gap-1 w-fit">
-            <ArrowUpRight size={10} /> Gasto Menor Caja
+            <ArrowUpRight size={10} /> Gasto Caja Chica
+          </span>
+        );
+      case 'TRASPASO_INTERNO':
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/15 text-indigo-300 border border-indigo-500/30 flex items-center gap-1 w-fit">
+            <RefreshCw size={10} /> Traspaso Interno
           </span>
         );
       default:
@@ -542,7 +558,8 @@ export const AccountingLedgerPage: React.FC = () => {
               <option value="CAMBIO_CLIENTE">Cambios Dados al Cliente (QR/Ef)</option>
               <option value="COMPRA_REPUESTO_CASETA">Compras a Casetas</option>
               <option value="DEVOLUCION_SEÑA">Devoluciones de Señas</option>
-              <option value="GASTO_OPERATIVO_CAJA">Salidas Menores de Caja</option>
+              <option value="GASTO_OPERATIVO_CAJA">Gastos del Día / Caja Chica</option>
+              <option value="TRASPASO_INTERNO">Traspasos Internos (QR ↔ Efectivo)</option>
             </select>
 
             {/* Filtro por canal (Efectivo vs QR) */}
