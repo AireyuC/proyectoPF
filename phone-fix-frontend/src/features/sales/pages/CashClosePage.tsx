@@ -27,13 +27,16 @@ import { formatMoney } from '../../../utils/format';
 import { FinancialMetricsHelpModal, type MetricKey } from '../components/FinancialMetricsHelpModal';
 
 export const CashClosePage: React.FC = () => {
-  // Estado apertura
+  // Estado apertura (Efectivo + Fondo QR)
   const [openInitialCash, setOpenInitialCash] = useState<number | ''>(200);
+  const [openInitialQr, setOpenInitialQr] = useState<number | ''>(0);
   const [openNotes, setOpenNotes] = useState('');
 
-  // Estado cierre
+  // Estado cierre (Efectivo + Banco QR)
   const [actualCash, setActualCash] = useState<number | ''>('');
   const [expensesCash, setExpensesCash] = useState<number | ''>(0);
+  const [actualQr, setActualQr] = useState<number | ''>('');
+  const [expensesQr, setExpensesQr] = useState<number | ''>(0);
   const [closeNotes, setCloseNotes] = useState('');
   const [closeSuccess, setCloseSuccess] = useState<any | null>(null);
   const [openSuccess, setOpenSuccess] = useState<any | null>(null);
@@ -52,14 +55,15 @@ export const CashClosePage: React.FC = () => {
   const currentSession = sessionData?.currentCashSession;
   const isCajaOpen = currentSession && currentSession.status === 'ABIERTA';
 
-  // GraphQL: Arqueo en vivo (usa la base de la sesión si está abierta)
+  // GraphQL: Arqueo en vivo (usa la base Efectivo + QR de la sesión si está abierta)
   const initialCashForSummary = isCajaOpen ? currentSession.initialCash : Number(openInitialCash || 0);
+  const initialQrForSummary = isCajaOpen ? (currentSession.initialQr || 0) : Number(openInitialQr || 0);
   const { 
     data: drawerData, 
     loading: loadingDrawer, 
     refetch: refetchDrawer 
   } = useQuery<any>(GET_DRAWER_SUMMARY, {
-    variables: { initialCash: initialCashForSummary },
+    variables: { initialCash: initialCashForSummary, initialQr: initialQrForSummary },
     fetchPolicy: 'network-only'
   });
 
@@ -75,12 +79,16 @@ export const CashClosePage: React.FC = () => {
 
   const summary = drawerData?.activeDrawerSummary;
   const manualExtraExpenses = Number(expensesCash || 0);
+  const manualExtraExpensesQr = Number(expensesQr || 0);
   const expectedCash = (summary ? summary.expectedDrawerCash : 0) - manualExtraExpenses;
-  const expectedQr = summary ? summary.expectedBankQr : 0;
-  const totalQrOutflows = (summary?.todayExpensesQr || 0) + (summary?.todayRefundsQr || 0) + (summary?.todayChangeQr || 0);
+  const expectedQr = (summary ? summary.expectedBankQr : 0) - manualExtraExpensesQr;
+  const totalQrOutflows = (summary?.todayExpensesQr || 0) + (summary?.todayRefundsQr || 0) + (summary?.todayChangeQr || 0) + manualExtraExpensesQr;
   const netWorkshopCollected = ((summary?.todayRepairsCash || 0) + (summary?.todayRepairsQr || 0)) - (summary?.todayChangeQr || 0);
+  const totalSessionOutflows = (summary?.todayExpensesCash || 0) + (summary?.todayRefundsCash || 0) + manualExtraExpenses + manualExtraExpensesQr;
   const counted = Number(actualCash || 0);
   const difference = actualCash !== '' ? counted - expectedCash : 0;
+  const countedQr = Number(actualQr || 0);
+  const differenceQr = actualQr !== '' ? countedQr - expectedQr : 0;
 
   // Manejar Apertura de Caja
   const handleOpenSession = async (e: React.FormEvent) => {
@@ -91,11 +99,16 @@ export const CashClosePage: React.FC = () => {
       setErrorMsg('Ingresa un monto válido de efectivo base inicial para abrir la caja.');
       return;
     }
+    if (openInitialQr !== '' && Number(openInitialQr) < 0) {
+      setErrorMsg('El fondo inicial en Banco / QR no puede ser negativo.');
+      return;
+    }
 
     try {
       const res = await openSessionMutation({
         variables: {
           initialCash: Number(openInitialCash),
+          initialQr: Number(openInitialQr || 0),
           notes: openNotes.trim() || undefined
         }
       });
@@ -118,18 +131,26 @@ export const CashClosePage: React.FC = () => {
       setErrorMsg('Ingresa el monto de efectivo físico contado en caja.');
       return;
     }
+    if (actualQr === '' || Number(actualQr) < 0) {
+      setErrorMsg('Ingresa el monto real verificado en tu cuenta Banco / QR.');
+      return;
+    }
 
     try {
       const res = await closeSessionMutation({
         variables: {
           actualCash: Number(actualCash),
           expensesCash: Number(expensesCash || 0),
+          actualQr: Number(actualQr),
+          expensesQr: Number(expensesQr || 0),
           closeNotes: closeNotes.trim() || undefined
         }
       });
       setCloseSuccess(res.data.closeCashSession);
       setActualCash('');
       setExpensesCash(0);
+      setActualQr('');
+      setExpensesQr(0);
       setCloseNotes('');
       await refetchSession();
       await refetchDrawer();
@@ -167,7 +188,7 @@ export const CashClosePage: React.FC = () => {
           </h2>
           <p className="text-xs text-[#94A3B8]">
             {isCajaOpen
-              ? `Abierta por ${currentSession.openedByName} el ${new Date(currentSession.openedAt).toLocaleDateString()} a las ${new Date(currentSession.openedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} con Base de ${formatMoney(currentSession.initialCash)}`
+              ? `Abierta por ${currentSession.openedByName} el ${new Date(currentSession.openedAt).toLocaleDateString()} a las ${new Date(currentSession.openedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} • Base Ef: ${formatMoney(currentSession.initialCash)} • Fondo QR: ${formatMoney(currentSession.initialQr || 0)}`
               : 'La caja se encuentra cerrada. Las operaciones de venta, compra y recepción están bloqueadas.'}
           </p>
         </div>
@@ -247,24 +268,47 @@ export const CashClosePage: React.FC = () => {
                     Efectivo Inicial en Caja (Bs.) *
                   </label>
                   <div className="relative">
-                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#00E5FF] font-bold text-sm">Bs.</span>
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#10B981] font-bold text-sm">Bs.</span>
                     <input
                       type="number"
                       min="0"
                       step="0.5"
                       required
                       value={openInitialCash}
+                      onFocus={e => e.target.select()}
                       onChange={e => setOpenInitialCash(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                      className="w-full pl-11 pr-4 py-3 bg-[#131926] border border-[#00E5FF]/40 rounded-xl text-white font-extrabold text-base outline-none focus:border-[#00E5FF] glow-cyan-subtle"
+                      className="w-full pl-11 pr-4 py-3 bg-[#131926] border border-[#10B981]/40 rounded-xl text-white font-extrabold text-base outline-none focus:border-[#10B981]"
                       placeholder="200.00"
                     />
                   </div>
                   <p className="text-[11px] text-[#64748B] mt-1.5">
-                    Monto base para cambio en monedas y billetes al inicio del turno.
+                    Monto base de caja chica en monedas y billetes físicos al iniciar el turno.
                   </p>
                 </div>
 
                 <div>
+                  <label className="block text-[#94A3B8] font-semibold mb-2">
+                    Fondo de Caja Chica por QR / Banco (Bs.)
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#00E5FF] font-bold text-sm">Bs.</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={openInitialQr}
+                      onFocus={e => e.target.select()}
+                      onChange={e => setOpenInitialQr(e.target.value === '' ? '' : parseFloat(e.target.value))}
+                      className="w-full pl-11 pr-4 py-3 bg-[#131926] border border-[#00E5FF]/40 rounded-xl text-white font-extrabold text-base outline-none focus:border-[#00E5FF] glow-cyan-subtle"
+                      placeholder="0.00"
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#64748B] mt-1.5">
+                    Saldo base disponible en cuenta bancaria/QR al iniciar el turno (para cambios o gastos QR).
+                  </p>
+                </div>
+
+                <div className="sm:col-span-2">
                   <label className="block text-[#94A3B8] font-semibold mb-2">
                     Notas u Observaciones de Apertura (Opcional)
                   </label>
@@ -273,11 +317,8 @@ export const CashClosePage: React.FC = () => {
                     value={openNotes}
                     onChange={e => setOpenNotes(e.target.value)}
                     className="w-full px-4 py-3 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
-                    placeholder="Ej: Turno mañana, billetes de 10 y 20 Bs."
+                    placeholder="Ej: Turno mañana, billetes de 10 y 20 Bs., saldo inicial verificado en app banco"
                   />
-                  <p className="text-[11px] text-[#64748B] mt-1.5">
-                    Detalles relevantes sobre el estado de la caja.
-                  </p>
                 </div>
               </div>
 
@@ -323,7 +364,7 @@ export const CashClosePage: React.FC = () => {
                     Apertura: {new Date(s.openedAt).toLocaleDateString()} {new Date(s.openedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </p>
                   <div className="flex justify-between text-[11px] text-[#94A3B8] pt-1 border-t border-[#1E293B]/60">
-                    <span>Base: {formatMoney(s.initialCash)}</span>
+                    <span>Base Ef: {formatMoney(s.initialCash)} • QR: {formatMoney(s.initialQr || 0)}</span>
                     {s.status === 'CERRADA' && (
                       <span className={s.difference >= 0 ? 'text-[#10B981] font-bold' : 'text-red-400 font-bold'}>
                         Dif: {formatMoney(s.difference)}
@@ -366,7 +407,7 @@ export const CashClosePage: React.FC = () => {
                 {formatMoney(expectedCash)}
               </p>
               <p className="text-[11px] text-[#64748B]">
-                Base ({formatMoney(currentSession.initialCash)}) + Entradas - Salidas
+                Base ({formatMoney(currentSession.initialCash)}){manualExtraExpenses > 0 ? ` • Salidas men: -${formatMoney(manualExtraExpenses)}` : ' + Entradas - Salidas'}
               </p>
             </div>
 
@@ -375,7 +416,7 @@ export const CashClosePage: React.FC = () => {
               <div className="flex items-center justify-between text-xs text-[#94A3B8]">
                 <div>
                   <span className="font-bold uppercase tracking-wider text-[10px] text-white">Dinero en Banco (QR)</span>
-                  <p className="text-[10px] text-[#64748B]">Cobros en tu cuenta</p>
+                  <p className="text-[10px] text-[#64748B]">Fondo QR + cobros - salidas</p>
                 </div>
                 <div className="p-1.5 rounded-lg bg-[#00E5FF]/15 text-[#00E5FF]">
                   <QrCode size={16} />
@@ -385,9 +426,8 @@ export const CashClosePage: React.FC = () => {
                 {formatMoney(expectedQr)}
               </p>
               <p className="text-[11px] text-[#64748B]">
-                {totalQrOutflows > 0
-                  ? `Salidas/Cambios QR: -${formatMoney(totalQrOutflows)}`
-                  : 'Verificar contra extracto bancario'}
+                Fondo ({formatMoney(currentSession.initialQr || 0)})
+                {totalQrOutflows > 0 ? ` • Salidas QR: -${formatMoney(totalQrOutflows)}` : ' • Verificar en banco'}
               </p>
             </div>
 
@@ -443,10 +483,10 @@ export const CashClosePage: React.FC = () => {
                 </div>
               </div>
               <p className="text-2xl font-extrabold text-red-400">
-                {formatMoney((summary?.todayExpensesCash || 0) + (summary?.todayRefundsCash || 0))}
+                {formatMoney(totalSessionOutflows)}
               </p>
               <p className="text-[11px] text-[#64748B]">
-                Caseta: {formatMoney(summary?.todayExpensesCash || 0)} • Señas dev: {formatMoney(summary?.todayRefundsCash || 0)}
+                Caseta: {formatMoney(summary?.todayExpensesCash || 0)} • Menores: {formatMoney(manualExtraExpenses + manualExtraExpensesQr)}
               </p>
             </div>
 
@@ -456,61 +496,188 @@ export const CashClosePage: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             
             <form onSubmit={handleCloseSession} className="lg:col-span-2 bg-[#0D121F] border border-[#1E293B] rounded-3xl p-6 md:p-8 space-y-6">
-              <div className="flex items-center justify-between pb-3 border-b border-[#1E293B]">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#1E293B]">
                 <div className="flex items-center gap-2">
                   <Lock size={18} className="text-[#00E5FF]" />
                   <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-                    Conteo de Dinero & Cierre de Caja
+                    Conteo de Dinero & Cierre de Caja (Efectivo + QR)
                   </h3>
                 </div>
                 <span className="text-xs text-[#94A3B8]">
-                  Base inicial de sesión: <strong className="text-white">{formatMoney(currentSession.initialCash)}</strong>
+                  Base Ef: <strong className="text-emerald-400">{formatMoney(currentSession.initialCash)}</strong> • Fondo QR: <strong className="text-[#00E5FF]">{formatMoney(currentSession.initialQr || 0)}</strong>
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-                <div>
-                  <label className="block text-[#94A3B8] font-semibold mb-1.5">
-                    Base Inicial (Bs.)
-                  </label>
-                  <input
-                    type="text"
-                    disabled
-                    value={formatMoney(currentSession.initialCash)}
-                    className="w-full px-3.5 py-2.5 bg-[#131926]/60 border border-[#1E293B] rounded-xl text-[#94A3B8] font-bold outline-none cursor-not-allowed"
-                  />
+              {/* BLOQUE 1: ARQUEO DE EFECTIVO (GAVETA FÍSICA) */}
+              <div className="p-4 rounded-2xl bg-[#131926]/50 border border-emerald-500/20 space-y-4">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-extrabold text-emerald-400 uppercase tracking-wider flex items-center gap-1.5">
+                    <DollarSign size={14} /> 1. Arqueo de Efectivo (Caja Física)
+                  </span>
+                  <span className="text-[11px] text-[#94A3B8]">
+                    Esperado en mano: <strong className="text-emerald-400 font-mono">{formatMoney(expectedCash)}</strong>
+                  </span>
                 </div>
 
-                <div>
-                  <label className="block text-[#94A3B8] font-semibold mb-1.5">
-                    Salidas Menores / Gastos Extra (Bs.)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    value={expensesCash}
-                    onChange={e => setExpensesCash(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                    className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
-                    placeholder="0.00"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                  <div>
+                    <label className="block text-[#94A3B8] font-semibold mb-1.5">
+                      Base Inicial Efectivo (Bs.)
+                    </label>
+                    <input
+                      type="text"
+                      disabled
+                      value={formatMoney(currentSession.initialCash)}
+                      className="w-full px-3.5 py-2.5 bg-[#0D121F]/70 border border-[#1E293B] rounded-xl text-[#94A3B8] font-bold outline-none cursor-not-allowed"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#94A3B8] font-semibold mb-1.5">
+                      Salidas Menores Efectivo (Bs.)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={expensesCash}
+                      onFocus={e => e.target.select()}
+                      onChange={e => setExpensesCash(e.target.value === '' ? '' : parseFloat(e.target.value))}
+                      className="w-full px-3.5 py-2.5 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white outline-none focus:border-emerald-400"
+                      placeholder="0.00"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#94A3B8] font-semibold mb-1.5">
+                      Efectivo Contado en Caja (Bs.) *
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      required
+                      value={actualCash}
+                      onFocus={e => e.target.select()}
+                      onChange={e => setActualCash(e.target.value === '' ? '' : parseFloat(e.target.value))}
+                      className="w-full px-3.5 py-2.5 bg-[#0D121F] border border-emerald-500/40 rounded-xl text-emerald-400 font-extrabold text-sm outline-none focus:border-emerald-400"
+                      placeholder="0.00"
+                    />
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-[#94A3B8] font-semibold mb-1.5">
-                    Efectivo Contado en Caja (Bs.) *
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.5"
-                    required
-                    value={actualCash}
-                    onChange={e => setActualCash(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                    className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#00E5FF]/40 rounded-xl text-[#00E5FF] font-extrabold text-sm outline-none glow-cyan-subtle"
-                    placeholder="0.00"
-                  />
+                {/* Resultado del Cuadre Efectivo */}
+                {actualCash !== '' && (
+                  <div className={`p-3.5 rounded-xl border flex items-center justify-between text-xs ${
+                    Math.abs(difference) < 0.01
+                      ? 'bg-[#10B981]/10 border-[#10B981]/30 text-[#10B981]'
+                      : difference > 0
+                      ? 'bg-blue-500/10 border-blue-500/30 text-blue-400'
+                      : 'bg-red-500/10 border-red-500/30 text-red-400'
+                  }`}>
+                    <div>
+                      <span className="font-bold">
+                        {Math.abs(difference) < 0.01 
+                          ? '¡Efectivo Cuadrado Perfectamente!' 
+                          : difference > 0 
+                          ? 'Sobrante en Efectivo:' 
+                          : 'Faltante en Efectivo:'}
+                      </span>
+                      <p className="text-[11px] opacity-80 mt-0.5">
+                        Esperado: {formatMoney(expectedCash)} • Contado: {formatMoney(counted)}
+                      </p>
+                    </div>
+                    <span className="text-base font-extrabold font-mono">
+                      {difference > 0 ? `+${formatMoney(difference)}` : formatMoney(difference)}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* BLOQUE 2: ARQUEO DE BANCO / QR (CUENTA DIGITAL) */}
+              <div className="p-4 rounded-2xl bg-[#131926]/50 border border-cyan-500/25 space-y-4">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-extrabold text-[#00E5FF] uppercase tracking-wider flex items-center gap-1.5">
+                    <QrCode size={14} /> 2. Arqueo de Banco / QR (Cuenta Digital)
+                  </span>
+                  <span className="text-[11px] text-[#94A3B8]">
+                    Esperado en banco: <strong className="text-[#00E5FF] font-mono">{formatMoney(expectedQr)}</strong>
+                  </span>
                 </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                  <div>
+                    <label className="block text-[#94A3B8] font-semibold mb-1.5">
+                      Fondo Inicial QR (Bs.)
+                    </label>
+                    <input
+                      type="text"
+                      disabled
+                      value={formatMoney(currentSession.initialQr || 0)}
+                      className="w-full px-3.5 py-2.5 bg-[#0D121F]/70 border border-[#1E293B] rounded-xl text-[#94A3B8] font-bold outline-none cursor-not-allowed"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#94A3B8] font-semibold mb-1.5">
+                      Salidas Menores por QR (Bs.)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={expensesQr}
+                      onFocus={e => e.target.select()}
+                      onChange={e => setExpensesQr(e.target.value === '' ? '' : parseFloat(e.target.value))}
+                      className="w-full px-3.5 py-2.5 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
+                      placeholder="0.00"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[#94A3B8] font-semibold mb-1.5">
+                      Monto Real en Banco / QR (Bs.) *
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      required
+                      value={actualQr}
+                      onFocus={e => e.target.select()}
+                      onChange={e => setActualQr(e.target.value === '' ? '' : parseFloat(e.target.value))}
+                      className="w-full px-3.5 py-2.5 bg-[#0D121F] border border-[#00E5FF]/40 rounded-xl text-[#00E5FF] font-extrabold text-sm outline-none glow-cyan-subtle"
+                      placeholder="0.00"
+                    />
+                  </div>
+                </div>
+
+                {/* Resultado del Cuadre QR / Banco */}
+                {actualQr !== '' && (
+                  <div className={`p-3.5 rounded-xl border flex items-center justify-between text-xs ${
+                    Math.abs(differenceQr) < 0.01
+                      ? 'bg-[#10B981]/10 border-[#10B981]/30 text-[#10B981]'
+                      : differenceQr > 0
+                      ? 'bg-blue-500/10 border-blue-500/30 text-blue-400'
+                      : 'bg-red-500/10 border-red-500/30 text-red-400'
+                  }`}>
+                    <div>
+                      <span className="font-bold">
+                        {Math.abs(differenceQr) < 0.01 
+                          ? '¡Banco / QR Cuadrado Perfectamente!' 
+                          : differenceQr > 0 
+                          ? 'Sobrante en Banco / QR:' 
+                          : 'Faltante en Banco / QR:'}
+                      </span>
+                      <p className="text-[11px] opacity-80 mt-0.5">
+                        Esperado QR: {formatMoney(expectedQr)} • En Banco: {formatMoney(countedQr)}
+                      </p>
+                    </div>
+                    <span className="text-base font-extrabold font-mono">
+                      {differenceQr > 0 ? `+${formatMoney(differenceQr)}` : formatMoney(differenceQr)}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div>
@@ -522,36 +689,9 @@ export const CashClosePage: React.FC = () => {
                   value={closeNotes}
                   onChange={e => setCloseNotes(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white text-xs outline-none focus:border-[#00E5FF]"
-                  placeholder="Ej: Justificación de diferencias o motivo de cierre"
+                  placeholder="Ej: Justificación de salidas menores, diferencias o motivo de cierre"
                 />
               </div>
-
-              {/* Resultado del Cuadre */}
-              {actualCash !== '' && (
-                <div className={`p-4 rounded-2xl border flex items-center justify-between text-xs ${
-                  Math.abs(difference) < 0.01
-                    ? 'bg-[#10B981]/10 border-[#10B981]/30 text-[#10B981]'
-                    : difference > 0
-                    ? 'bg-blue-500/10 border-blue-500/30 text-blue-400'
-                    : 'bg-red-500/10 border-red-500/30 text-red-400'
-                }`}>
-                  <div>
-                    <span className="font-bold">
-                      {Math.abs(difference) < 0.01 
-                        ? '¡Caja Cuadrada Perfectamente!' 
-                        : difference > 0 
-                        ? 'Sobrante en Caja:' 
-                        : 'Faltante en Caja:'}
-                    </span>
-                    <p className="text-[11px] opacity-80 mt-0.5">
-                      Esperado: {formatMoney(expectedCash)} • Contado: {formatMoney(counted)}
-                    </p>
-                  </div>
-                  <span className="text-lg font-extrabold font-mono">
-                    {difference > 0 ? `+${formatMoney(difference)}` : formatMoney(difference)}
-                  </span>
-                </div>
-              )}
 
               <button
                 type="submit"
@@ -591,8 +731,14 @@ export const CashClosePage: React.FC = () => {
                     </div>
                     <div className="flex justify-between text-[11px] text-[#94A3B8]">
                       <span>Físico: {formatMoney(s.actualCash || s.initialCash)}</span>
-                      <span>QR: {formatMoney(s.expectedQrTotal || 0)}</span>
+                      <span>Banco QR: {formatMoney(s.status === 'CERRADA' ? (s.actualQr ?? s.expectedQrTotal ?? 0) : (s.initialQr || 0))}</span>
                     </div>
+                    {s.status === 'CERRADA' && (
+                      <div className="flex justify-between text-[10px] text-[#64748B]">
+                        <span>Dif Ef: <strong className={s.difference >= 0 ? 'text-[#10B981]' : 'text-red-400'}>{formatMoney(s.difference)}</strong></span>
+                        <span>Dif QR: <strong className={(s.differenceQr || 0) >= 0 ? 'text-[#00E5FF]' : 'text-red-400'}>{formatMoney(s.differenceQr || 0)}</strong></span>
+                      </div>
+                    )}
                     <p className="text-[10px] text-[#64748B]">Por: {s.openedByName}</p>
                   </div>
                 ))}
@@ -613,7 +759,7 @@ export const CashClosePage: React.FC = () => {
             </div>
             <h3 className="text-xl font-extrabold text-white">¡Caja Diaria Abierta!</h3>
             <p className="text-xs text-[#94A3B8]">
-              Sesión #{openSuccess.id} iniciada con base de <strong className="text-[#10B981]">{formatMoney(openSuccess.initialCash)}</strong>. Las operaciones de recepción, venta y compras ya están habilitadas.
+              Sesión #{openSuccess.id} iniciada con base Efectivo de <strong className="text-[#10B981]">{formatMoney(openSuccess.initialCash)}</strong> y fondo Banco QR de <strong className="text-[#00E5FF]">{formatMoney(openSuccess.initialQr || 0)}</strong>. Las operaciones de recepción, venta y compras ya están habilitadas.
             </p>
             <button
               onClick={() => setOpenSuccess(null)}
@@ -633,9 +779,14 @@ export const CashClosePage: React.FC = () => {
               <CheckCircle2 size={28} />
             </div>
             <h3 className="text-xl font-extrabold text-white">¡Caja Cerrada Correctamente!</h3>
-            <p className="text-xs text-[#94A3B8]">
-              Diferencia final registrada: <strong className="text-[#00E5FF]">{formatMoney(closeSuccess.difference)}</strong>
-            </p>
+            <div className="text-xs text-[#94A3B8] space-y-1">
+              <p>
+                Diferencia Efectivo: <strong className={closeSuccess.difference >= 0 ? 'text-[#10B981]' : 'text-red-400'}>{formatMoney(closeSuccess.difference)}</strong>
+              </p>
+              <p>
+                Diferencia Banco / QR: <strong className={(closeSuccess.differenceQr || 0) >= 0 ? 'text-[#00E5FF]' : 'text-red-400'}>{formatMoney(closeSuccess.differenceQr || 0)}</strong>
+              </p>
+            </div>
             <button
               onClick={() => setCloseSuccess(null)}
               className="w-full py-2.5 bg-[#1E293B] hover:bg-[#334155] text-white font-bold rounded-xl text-xs cursor-pointer"

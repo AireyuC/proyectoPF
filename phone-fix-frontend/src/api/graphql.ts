@@ -592,10 +592,11 @@ export const CREATE_SALE = gql`
 `;
 
 export const GET_DRAWER_SUMMARY = gql`
-  query GetDrawerSummary($initialCash: Float) {
-    activeDrawerSummary(initialCash: $initialCash) {
+  query GetDrawerSummary($initialCash: Float, $initialQr: Float) {
+    activeDrawerSummary(initialCash: $initialCash, initialQr: $initialQr) {
       date
       initialCash
+      initialQr
       todaySalesCash
       todaySalesQr
       todayRepairsCash
@@ -660,6 +661,7 @@ export const GET_CURRENT_CASH_SESSION = gql`
       openedAt
       openedByName
       initialCash
+      initialQr
       notes
       closedAt
       closedByName
@@ -671,6 +673,7 @@ export const GET_CURRENT_CASH_SESSION = gql`
       expensesCash
       manualExpensesCash
       expensesQr
+      manualExpensesQr
       depositRefundsCash
       depositRefundsQr
       changeQrOut
@@ -678,27 +681,44 @@ export const GET_CURRENT_CASH_SESSION = gql`
       actualCash
       difference
       expectedQrTotal
+      actualQr
+      differenceQr
       receiptMinioKey
     }
   }
 `;
 
 export const OPEN_CASH_SESSION = gql`
-  mutation OpenCashSession($initialCash: Float!, $notes: String) {
-    openCashSession(initialCash: $initialCash, notes: $notes) {
+  mutation OpenCashSession($initialCash: Float!, $initialQr: Float, $notes: String) {
+    openCashSession(initialCash: $initialCash, initialQr: $initialQr, notes: $notes) {
       id
       status
       openedAt
       openedByName
       initialCash
+      initialQr
       notes
     }
   }
 `;
 
 export const CLOSE_CASH_SESSION = gql`
-  mutation CloseCashSession($actualCash: Float!, $expensesCash: Float, $closeNotes: String, $receiptMinioKey: String) {
-    closeCashSession(actualCash: $actualCash, expensesCash: $expensesCash, closeNotes: $closeNotes, receiptMinioKey: $receiptMinioKey) {
+  mutation CloseCashSession(
+    $actualCash: Float!
+    $expensesCash: Float
+    $actualQr: Float
+    $expensesQr: Float
+    $closeNotes: String
+    $receiptMinioKey: String
+  ) {
+    closeCashSession(
+      actualCash: $actualCash
+      expensesCash: $expensesCash
+      actualQr: $actualQr
+      expensesQr: $expensesQr
+      closeNotes: $closeNotes
+      receiptMinioKey: $receiptMinioKey
+    ) {
       id
       status
       openedAt
@@ -706,10 +726,15 @@ export const CLOSE_CASH_SESSION = gql`
       closedByName
       closeNotes
       initialCash
+      initialQr
+      manualExpensesCash
+      manualExpensesQr
       expectedCash
       actualCash
       difference
       expectedQrTotal
+      actualQr
+      differenceQr
     }
   }
 `;
@@ -722,6 +747,7 @@ export const GET_CASH_SESSIONS = gql`
       openedAt
       openedByName
       initialCash
+      initialQr
       notes
       closedAt
       closedByName
@@ -733,6 +759,7 @@ export const GET_CASH_SESSIONS = gql`
       expensesCash
       manualExpensesCash
       expensesQr
+      manualExpensesQr
       depositRefundsCash
       depositRefundsQr
       changeQrOut
@@ -740,6 +767,8 @@ export const GET_CASH_SESSIONS = gql`
       actualCash
       difference
       expectedQrTotal
+      actualQr
+      differenceQr
     }
   }
 `;

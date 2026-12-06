@@ -161,6 +161,7 @@ class CashSessionType:
     opened_at: str
     opened_by_name: str
     initial_cash: float
+    initial_qr: float
     notes: Optional[str]
     closed_at: Optional[str]
     closed_by_name: Optional[str]
@@ -172,6 +173,7 @@ class CashSessionType:
     expenses_cash: float
     manual_expenses_cash: float
     expenses_qr: float
+    manual_expenses_qr: float
     deposit_refunds_cash: float
     deposit_refunds_qr: float
     change_qr_out: float
@@ -179,6 +181,8 @@ class CashSessionType:
     actual_cash: float
     difference: float
     expected_qr_total: float
+    actual_qr: float
+    difference_qr: float
     receipt_minio_key: Optional[str]
 
     @classmethod
@@ -189,6 +193,7 @@ class CashSessionType:
             opened_at=s.opened_at.isoformat() if s.opened_at else "",
             opened_by_name=s.opened_by.username if s.opened_by else "Sistema",
             initial_cash=float(s.initial_cash),
+            initial_qr=float(getattr(s, 'initial_qr', 0) or 0),
             notes=s.notes,
             closed_at=s.closed_at.isoformat() if s.closed_at else None,
             closed_by_name=s.closed_by.username if s.closed_by else None,
@@ -200,6 +205,7 @@ class CashSessionType:
             expenses_cash=float(s.expenses_cash),
             manual_expenses_cash=float(getattr(s, 'manual_expenses_cash', 0) or 0),
             expenses_qr=float(getattr(s, 'expenses_qr', 0) or 0),
+            manual_expenses_qr=float(getattr(s, 'manual_expenses_qr', 0) or 0),
             deposit_refunds_cash=float(s.deposit_refunds_cash),
             deposit_refunds_qr=float(getattr(s, 'deposit_refunds_qr', 0) or 0),
             change_qr_out=float(getattr(s, 'change_qr_out', 0) or 0),
@@ -207,6 +213,8 @@ class CashSessionType:
             actual_cash=float(s.actual_cash),
             difference=float(s.difference),
             expected_qr_total=float(s.expected_qr_total),
+            actual_qr=float(getattr(s, 'actual_qr', 0) or 0),
+            difference_qr=float(getattr(s, 'difference_qr', 0) or 0),
             receipt_minio_key=s.receipt_minio_key
         )
 
@@ -215,6 +223,7 @@ class CashSessionType:
 class DrawerSummaryType:
     date: str
     initial_cash: float
+    initial_qr: float
     today_sales_cash: float
     today_sales_qr: float
     today_repairs_cash: float
@@ -280,7 +289,12 @@ class SalesQuery:
         return [CashCloseType.from_model(c) for c in qs]
 
     @strawberry.field
-    def active_drawer_summary(self, info: strawberry.Info, initial_cash: Optional[float] = None) -> DrawerSummaryType:
+    def active_drawer_summary(
+        self,
+        info: strawberry.Info,
+        initial_cash: Optional[float] = None,
+        initial_qr: Optional[float] = None
+    ) -> DrawerSummaryType:
         require_auth(info)
         today = timezone.localdate()
         active_session = CashSession.get_active_session()
@@ -288,9 +302,11 @@ class SalesQuery:
         if active_session:
             start_dt = active_session.opened_at
             init_decimal = active_session.initial_cash if initial_cash is None else Decimal(str(initial_cash))
+            init_qr_decimal = getattr(active_session, 'initial_qr', Decimal('0')) if initial_qr is None else Decimal(str(initial_qr))
         else:
             start_dt = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
             init_decimal = Decimal(str(initial_cash or 0))
+            init_qr_decimal = Decimal(str(initial_qr or 0))
 
         # 1. Ventas del período de sesión
         today_sales = Sale.objects.filter(created_at__gte=start_dt)
@@ -336,11 +352,12 @@ class SalesQuery:
         total_repairs_qr = deposits_qr + deliveries_qr
 
         expected_cash = (init_decimal + sales_cash + total_repairs_cash) - (expenses_cash + refunds_cash)
-        expected_qr = (sales_qr + total_repairs_qr) - (expenses_qr + refunds_qr + change_qr_out)
+        expected_qr = (init_qr_decimal + sales_qr + total_repairs_qr) - (expenses_qr + refunds_qr + change_qr_out)
 
         return DrawerSummaryType(
             date=today.isoformat(),
             initial_cash=float(init_decimal),
+            initial_qr=float(init_qr_decimal),
             today_sales_cash=float(sales_cash),
             today_sales_qr=float(sales_qr),
             today_repairs_cash=float(total_repairs_cash),
@@ -544,16 +561,25 @@ class SalesQuery:
                 notes=f"Devolución vía {'QR / Banco' if is_qr else 'Efectivo'}: {r.tech_observations or 'Devolución de seña'}"
             ))
 
-        # 6. Salidas Operativas Menores Registradas al Cierre de Caja
+        # 6. Salidas Operativas Menores Registradas al Cierre de Caja (Efectivo y/o QR)
         manual_sessions_qs = CashSession.objects.filter(
             status=CashSession.Status.CERRADA,
             closed_at__gte=start_dt,
             closed_at__lte=end_dt,
-            manual_expenses_cash__gt=0
+        ).filter(
+            Q(manual_expenses_cash__gt=0) | Q(manual_expenses_qr__gt=0)
         ).select_related('closed_by')
 
         for cs in manual_sessions_qs:
-            m_out = float(cs.manual_expenses_cash)
+            m_cash = float(getattr(cs, 'manual_expenses_cash', 0) or 0)
+            m_qr = float(getattr(cs, 'manual_expenses_qr', 0) or 0)
+            m_total = m_cash + m_qr
+            canal_parts = []
+            if m_cash > 0:
+                canal_parts.append(f"Efectivo: Bs. {m_cash:.2f}")
+            if m_qr > 0:
+                canal_parts.append(f"QR: Bs. {m_qr:.2f}")
+            canal_str = " | ".join(canal_parts)
             entries.append(LedgerEntryType(
                 id=f"CASH-EXP-{cs.id}",
                 timestamp=cs.closed_at.isoformat(),
@@ -562,11 +588,11 @@ class SalesQuery:
                 reference_code=f"CAJA-{cs.id}",
                 cash_in=0.0,
                 qr_in=0.0,
-                cash_out=m_out,
-                qr_out=0.0,
-                net_amount=-m_out,
+                cash_out=m_cash,
+                qr_out=m_qr,
+                net_amount=-m_total,
                 user_or_tech=cs.closed_by.username if cs.closed_by else "Caja",
-                notes=cs.close_notes or "Salidas menores registradas al cierre de sesión"
+                notes=f"{canal_str} — {cs.close_notes}" if cs.close_notes else f"Salidas menores al cierre ({canal_str})"
             ))
 
         # Ordenar por timestamp descendente
@@ -606,10 +632,16 @@ class SalesQuery:
 @strawberry.type
 class SalesMutation:
     @strawberry.mutation
-    def open_cash_session(self, info: strawberry.Info, initial_cash: float, notes: Optional[str] = None) -> CashSessionType:
+    def open_cash_session(
+        self,
+        info: strawberry.Info,
+        initial_cash: float,
+        initial_qr: float = 0.0,
+        notes: Optional[str] = None
+    ) -> CashSessionType:
         user = require_perm(info, "caja.movimientos.ver", "caja.cierre.realizar")
-        if initial_cash < 0:
-            raise ValueError("El monto de efectivo inicial no puede ser negativo.")
+        if initial_cash < 0 or (initial_qr is not None and initial_qr < 0):
+            raise ValueError("El monto inicial de efectivo o fondo QR no puede ser negativo.")
 
         active = CashSession.get_active_session()
         if active:
@@ -619,6 +651,7 @@ class SalesMutation:
             status=CashSession.Status.ABIERTA,
             opened_by=user,
             initial_cash=Decimal(str(initial_cash)),
+            initial_qr=Decimal(str(initial_qr or 0)),
             notes=notes
         )
         return CashSessionType.from_model(session)
@@ -629,12 +662,19 @@ class SalesMutation:
         info: strawberry.Info,
         actual_cash: float,
         expenses_cash: float = 0.0,
+        actual_qr: Optional[float] = None,
+        expenses_qr: float = 0.0,
         close_notes: Optional[str] = None,
         receipt_minio_key: Optional[str] = None
     ) -> CashSessionType:
         user = require_perm(info, "caja.cierre.realizar", "caja.movimientos.ver")
-        if actual_cash < 0 or (expenses_cash is not None and expenses_cash < 0):
-            raise ValueError("Los montos de efectivo contado o gastos no pueden ser negativos.")
+        if (
+            actual_cash < 0
+            or (expenses_cash is not None and expenses_cash < 0)
+            or (actual_qr is not None and actual_qr < 0)
+            or (expenses_qr is not None and expenses_qr < 0)
+        ):
+            raise ValueError("Los montos contados o salidas menores (Efectivo/QR) no pueden ser negativos.")
 
         session = CashSession.get_active_session()
         if not session:
@@ -680,7 +720,9 @@ class SalesMutation:
         auto_expenses_cash = sum((p.cost for p in parts_session_qs if getattr(p, 'payment_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
         auto_expenses_qr = sum((p.cost for p in parts_session_qs if getattr(p, 'payment_method', 'EFECTIVO') == 'QR'), Decimal('0'))
         manual_exp = Decimal(str(expenses_cash or 0))
+        manual_exp_qr = Decimal(str(expenses_qr or 0))
         total_expenses = auto_expenses_cash + manual_exp
+        total_expenses_qr = auto_expenses_qr + manual_exp_qr
 
         repairs_cash = deposits_cash + deliveries_cash
         repairs_qr = deposits_qr + deliveries_qr
@@ -691,7 +733,8 @@ class SalesMutation:
         session.repairs_qr = repairs_qr
         session.manual_expenses_cash = manual_exp
         session.expenses_cash = total_expenses
-        session.expenses_qr = auto_expenses_qr
+        session.manual_expenses_qr = manual_exp_qr
+        session.expenses_qr = total_expenses_qr
         session.deposit_refunds_cash = refunds_cash
         session.deposit_refunds_qr = refunds_qr
         session.change_qr_out = change_qr_out
@@ -701,6 +744,9 @@ class SalesMutation:
         session.expected_cash = session.calculate_expected_cash()
         session.difference = session.actual_cash - session.expected_cash
         session.expected_qr_total = session.calculate_expected_qr()
+        actual_q = session.expected_qr_total if actual_qr is None else Decimal(str(actual_qr))
+        session.actual_qr = actual_q
+        session.difference_qr = session.actual_qr - session.expected_qr_total
         session.receipt_minio_key = receipt_minio_key
         session.close_notes = close_notes
         session.closed_at = now

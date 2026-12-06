@@ -134,13 +134,19 @@ const METRICS_DICTIONARY: MetricDetail[] = [
   {
     key: 'SALDO_BANCO_QR',
     title: 'Dinero en Banco (Cobros QR)',
-    shortFormula: 'Cobros QR Totales - Salidas por Transferencia/QR',
+    shortFormula: 'Fondo Inicial QR + Cobros QR - Salidas y Cambios QR',
     color: '#3B82F6',
     badge: 'Cuenta Bancaria',
     icon: <QrCode size={18} className="text-[#3B82F6]" />,
     summaryText:
-      'Muestra el dinero digital acumulado en tu cuenta bancaria o billetera móvil gracias a los cobros por código QR. Es independiente de la caja física.',
+      'Muestra el dinero digital acumulado en tu cuenta bancaria o billetera móvil a partir del fondo inicial QR, los cobros digitales y las salidas/cambios por QR. Es independiente de la caja física.',
     formulaParts: [
+      {
+        sign: '+',
+        label: 'Fondo / Saldo Inicial Banco QR',
+        description: 'Saldo base en tu cuenta QR al momento de abrir el turno (para cambios o gastos digitales).',
+        color: 'text-cyan-400'
+      },
       {
         sign: '+',
         label: 'Ventas de Mostrador por QR',
@@ -161,8 +167,8 @@ const METRICS_DICTIONARY: MetricDetail[] = [
       },
       {
         sign: '-',
-        label: 'Salidas y Cambios Entregados por QR',
-        description: 'Pagos a proveedores/casetas vía QR, devoluciones de seña por QR y cambios/vueltos enviados al cliente por QR cuando no había sencillo en caja.',
+        label: 'Salidas Menores, Proveedores y Cambios por QR',
+        description: 'Pagos a proveedores/casetas vía QR, devoluciones de seña por QR, cambios entregados por QR y salidas menores por QR registradas al cierre.',
         color: 'text-purple-400'
       },
       {

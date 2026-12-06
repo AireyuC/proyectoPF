@@ -95,6 +95,7 @@ class CashSession(models.Model):
     opened_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha y Hora de Apertura")
     opened_by = models.ForeignKey('staff.User', on_delete=models.PROTECT, related_name='opened_cash_sessions', verbose_name="Abierta por")
     initial_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Efectivo Inicial en Caja (Bs.)")
+    initial_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Fondo / Saldo Inicial en Banco QR (Bs.)")
     notes = models.TextField(blank=True, null=True, verbose_name="Notas de Apertura")
 
     closed_at = models.DateTimeField(null=True, blank=True, verbose_name="Fecha y Hora de Cierre")
@@ -107,8 +108,9 @@ class CashSession(models.Model):
     repairs_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Taller Efectivo (Bs.)")
     repairs_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Taller QR (Bs.)")
     expenses_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Egresos y Repuestos Caseta (Bs.)")
-    manual_expenses_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Gastos Operativos Manuales al Cierre (Bs.)")
+    manual_expenses_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Gastos Operativos Manuales Efectivo al Cierre (Bs.)")
     expenses_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Egresos y Repuestos por QR (Bs.)")
+    manual_expenses_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Gastos Operativos Manuales QR al Cierre (Bs.)")
     deposit_refunds_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Señas Devueltas (Bs.)")
     deposit_refunds_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Señas Devueltas por QR (Bs.)")
     change_qr_out = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Cambio Entregado por QR (Bs.)")
@@ -116,7 +118,9 @@ class CashSession(models.Model):
     expected_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Efectivo Esperado (Bs.)")
     actual_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Efectivo Físico Arqueado (Bs.)")
     difference = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Diferencia (+/- Bs.)")
-    expected_qr_total = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Total QR Bancario (Bs.)")
+    expected_qr_total = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Total QR Bancario Esperado (Bs.)")
+    actual_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Monto Real en Banco QR (Bs.)")
+    difference_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Diferencia Banco QR (+/- Bs.)")
     receipt_minio_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Foto / Comprobante Cierre en MinIO")
 
     class Meta:
@@ -141,7 +145,7 @@ class CashSession(models.Model):
         return (self.initial_cash + self.sales_cash + self.repairs_cash) - (self.expenses_cash + self.deposit_refunds_cash)
 
     def calculate_expected_qr(self):
-        return (self.sales_qr + self.repairs_qr) - (self.expenses_qr + self.deposit_refunds_qr + self.change_qr_out)
+        return (self.initial_qr + self.sales_qr + self.repairs_qr) - (self.expenses_qr + self.deposit_refunds_qr + self.change_qr_out)
 
     def __str__(self):
         return f"Sesión Caja #{self.id} [{self.status}] - Apertura: {self.opened_at.strftime('%d/%m/%Y %H:%M')}"
