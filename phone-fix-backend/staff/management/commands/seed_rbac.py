@@ -16,6 +16,7 @@ PERMISSIONS_DATA = [
     ("taller.reparaciones.estado", "Cambiar Estado de Reparación", "Pasar a Diagnóstico, Proceso o Terminado", "Taller"),
     ("taller.repuestos.asignar_interno", "Usar Repuesto Interno", "Imputar piezas desde el almacén propio", "Taller"),
     ("taller.repuestos.compra_externa", "Registrar Compra Externa", "Cargar repuestos comprados en proveedores", "Taller"),
+    ("taller.deudas.gestionar", "Gestionar Deudas a Casetas", "Consultar compras por caseta y liquidar repuestos pendientes de pago", "Taller"),
     ("taller.reparaciones.entregar", "Entregar Dispositivo", "Finalizar y liquidar orden de taller", "Taller"),
     ("taller.ordenes.declarar_abandono", "Declarar Abandono (> 3 Meses)", "Autorizar absorción de equipo no retirado como activo (Exclusivo ADMIN)", "Taller"),
     
@@ -98,6 +99,7 @@ class Command(BaseCommand):
             "recepcion.ordenes.editar",
             "taller.reparaciones.ver",
             "taller.reparaciones.entregar",
+            "taller.deudas.gestionar",
             "ventas.pos.vender",
             "caja.movimientos.ver",
             "caja.gastos.registrar",

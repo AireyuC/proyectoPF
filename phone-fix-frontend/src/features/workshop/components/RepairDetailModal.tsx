@@ -201,6 +201,13 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
     (acc: number, p: any) => acc + (p.addsToTotal ? Number(p.price || 0) : 0),
     0
   );
+  const unpaidExternalParts = (order.parts || []).filter(
+    (p: any) => p.sourceType === 'EXTERNAL' && !p.isPaid && Number(p.cost || 0) > 0
+  );
+  const unpaidExternalTotal = unpaidExternalParts.reduce(
+    (acc: number, p: any) => acc + Number(p.cost || 0),
+    0
+  );
   const currentProfit = Number(quoteAmount || 0) - totalPartsCost;
   const grossProfit = currentProfit;
   const isOverBudget = Number(quoteAmount || 0) > 0 && totalPartsCost > Number(quoteAmount || 0);
@@ -1475,13 +1482,19 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span>{p.sourceType === 'INTERNAL' ? 'Almacén PhoneFix' : `Caseta (${p.supplierName || 'Externa'})`}</span>
                             {p.sourceType === 'EXTERNAL' && p.cost > 0 && (
-                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
-                                p.paymentMethod === 'QR'
-                                  ? 'bg-blue-500/15 text-blue-300 border border-blue-500/30'
-                                  : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                              }`}>
-                                {p.paymentMethod === 'QR' ? 'QR' : 'Efectivo'}
-                              </span>
+                              p.isPaid ? (
+                                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                  p.paymentMethod === 'QR'
+                                    ? 'bg-blue-500/15 text-blue-300 border border-blue-500/30'
+                                    : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                                }`}>
+                                  Pagado ({p.paymentMethod === 'QR' ? 'QR' : 'Efectivo'})
+                                </span>
+                              ) : (
+                                <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/35">
+                                  Deuda Pendiente
+                                </span>
+                              )
                             )}
                           </div>
                         </td>
@@ -1660,6 +1673,14 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
 
             {!isOrderClosed ? (
               <div className="space-y-4">
+                {unpaidExternalParts.length > 0 && (
+                  <div className="p-3 bg-amber-500/10 border border-amber-500/35 rounded-xl flex items-center gap-2.5 text-amber-200 text-xs">
+                    <AlertTriangle size={16} className="shrink-0 text-amber-400" />
+                    <span>
+                      <b>Aviso de Deuda a Caseta:</b> Esta orden tiene <b>{unpaidExternalParts.length} pieza(s) pendiente(s) de pago</b> ({formatMoney(unpaidExternalTotal)}). Puedes entregar y cobrar al cliente normalmente; la pieza seguirá en <b>Deudas & Casetas</b> hasta que la liquides.
+                    </span>
+                  </div>
+                )}
                 {!isCajaOpen && (
                   <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl flex items-center gap-2 text-red-400 text-xs">
                     <Lock size={16} className="shrink-0" />

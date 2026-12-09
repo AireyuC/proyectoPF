@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
-import { X, Store, ShoppingBag, Plus, RefreshCw, Lock } from 'lucide-react';
+import { X, Store, ShoppingBag, Plus, RefreshCw, Lock, Search, Check, Clock, Package } from 'lucide-react';
 import { ADD_REPAIR_PART, GET_SUPPLIERS, GET_PRODUCTS, GET_CURRENT_CASH_SESSION } from '../../../api/graphql';
 import { SupplierModal } from './SupplierModal';
 
@@ -25,11 +25,16 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
 }) => {
   const [sourceType, setSourceType] = useState<'INTERNAL' | 'EXTERNAL'>('INTERNAL');
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
+  const [inventorySearch, setInventorySearch] = useState('');
+  const [inventoryCat, setInventoryCat] = useState<'ALL' | 'ACCESORIO' | 'REPUESTO' | 'SERVICIO'>('ALL');
+  const [supplierSearch, setSupplierSearch] = useState('');
+
   const [name, setName] = useState('');
   const [cost, setCost] = useState<number | ''>(0);
   const [price, setPrice] = useState<number | ''>(0);
   const [supplierId, setSupplierId] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
+  // Por defecto: en compras externas (caseta) queda Pendiente de Pago / Crédito (false) para liquidar al final del día
   const [isPaid, setIsPaid] = useState(false);
   const [addsToTotal, setAddsToTotal] = useState(Boolean(defaultAddToTotal));
   const [errorMsg, setErrorMsg] = useState('');
@@ -38,6 +43,10 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setAddsToTotal(Boolean(defaultAddToTotal));
+      setIsPaid(false);
+      setInventorySearch('');
+      setSupplierSearch('');
+      setErrorMsg('');
     }
   }, [isOpen, defaultAddToTotal]);
 
@@ -52,7 +61,6 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
     onCompleted: () => {
       onSuccess?.();
       onClose();
-      // Reset
       setName('');
       setCost(0);
       setPrice(0);
@@ -61,6 +69,8 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
       setPaymentMethod('EFECTIVO');
       setIsPaid(false);
       setAddsToTotal(Boolean(defaultAddToTotal));
+      setInventorySearch('');
+      setSupplierSearch('');
       setErrorMsg('');
     },
     onError: (err: any) => {
@@ -68,35 +78,53 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
     }
   });
 
+  const filteredProducts = useMemo(() => {
+    const all: any[] = productsData?.products || [];
+    const q = inventorySearch.trim().toLowerCase();
+    return all.filter(p => {
+      if (inventoryCat !== 'ALL' && p.category !== inventoryCat) return false;
+      if (q && !p.name.toLowerCase().includes(q) && !(p.location || '').toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [productsData, inventorySearch, inventoryCat]);
+
+  const externalSuppliers = useMemo(() => {
+    const all: any[] = (suppliersData?.suppliers || []).filter((s: any) => !s.isInternal);
+    const q = supplierSearch.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter(
+      s =>
+        s.name.toLowerCase().includes(q) ||
+        (s.marketPlace || '').toLowerCase().includes(q) ||
+        (s.boothNumber || '').toLowerCase().includes(q)
+    );
+  }, [suppliersData, supplierSearch]);
+
   if (!isOpen) return null;
 
-  const handleProductSelect = (prodIdStr: string) => {
-    const id = parseInt(prodIdStr);
-    setSelectedProductId(id || null);
-    if (id && productsData?.products) {
-      const p = productsData.products.find((item: any) => item.id === id);
-      if (p) {
-        setName(p.name);
-        setCost(p.costPrice);
-        setPrice(p.salePrice);
-        if (defaultAddToTotal || p.category === 'ACCESORIO' || p.category === 'OTRO') {
-          setAddsToTotal(true);
-        }
-      }
+  const handleSelectProduct = (p: any) => {
+    setSelectedProductId(p.id);
+    setName(p.name);
+    setCost(p.costPrice);
+    setPrice(p.salePrice);
+    if (defaultAddToTotal || p.category === 'ACCESORIO' || p.category === 'OTRO') {
+      setAddsToTotal(true);
     }
   };
+
+  const requiresOpenCashNow = isPaid && Number(cost || 0) > 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
 
-    if ((sourceType === 'EXTERNAL' || Number(cost) > 0) && !isCajaOpen) {
-      setErrorMsg('Operación bloqueada: La caja diaria se encuentra CERRADA. Debe realizar la Apertura de Caja antes de comprar repuestos o realizar salidas de dinero.');
+    if (requiresOpenCashNow && !isCajaOpen) {
+      setErrorMsg('Operación bloqueada: La caja diaria se encuentra CERRADA. Abre caja o desactiva "Pagado al Contado" para dejarlo como Deuda Pendiente.');
       return;
     }
 
     if (!name.trim()) {
-      setErrorMsg('Ingresa una descripción para el repuesto o servicio.');
+      setErrorMsg('Ingresa una descripción para el repuesto, accesorio o servicio.');
       return;
     }
 
@@ -110,8 +138,8 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
           cost: Number(cost || 0),
           price: Number(price || 0),
           supplierId: sourceType === 'EXTERNAL' ? supplierId : null,
-          paymentMethod: sourceType === 'EXTERNAL' ? paymentMethod : 'EFECTIVO',
-          isPaid,
+          paymentMethod: paymentMethod,
+          isPaid: sourceType === 'EXTERNAL' ? isPaid : (Number(cost || 0) > 0 ? isPaid : false),
           addsToTotal
         }
       }
@@ -120,17 +148,18 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md">
-      <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl md:rounded-3xl shadow-2xl w-full max-w-md overflow-hidden glow-cyan-subtle">
+      <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl md:rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden glow-cyan-subtle">
         
         {/* Header */}
-        <div className="bg-[#0A0E18] px-5 py-4 border-b border-[#1E293B] flex justify-between items-center">
+        <div className="bg-[#0A0E18] px-5 py-4 border-b border-[#1E293B] flex justify-between items-center shrink-0">
           <div className="flex items-center gap-2">
             <span className="w-2 h-4 bg-[#00E5FF] rounded-full" />
             <h3 className="text-sm font-bold text-white tracking-wide">
-              Agregar Repuesto / Pieza a la Orden
+              Agregar Repuesto, Accesorio o Gasto
             </h3>
           </div>
           <button 
+            type="button"
             onClick={onClose}
             className="p-1 rounded-lg text-[#94A3B8] hover:text-[#EF4444] hover:bg-[#131926] transition-colors cursor-pointer"
           >
@@ -138,14 +167,14 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 md:p-6 space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 text-xs overflow-y-auto">
           {errorMsg && (
             <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400">
               {errorMsg}
             </div>
           )}
 
-          {/* Switch Origen */}
+          {/* Switch Origen: Inventario Propio vs Caseta Externa */}
           <div className="grid grid-cols-2 gap-1 bg-[#131926] p-1 rounded-xl border border-[#1E293B]">
             <button
               type="button"
@@ -156,11 +185,14 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
                   : 'text-[#94A3B8] hover:text-white'
               }`}
             >
-              <Store size={15} /> De Almacén
+              <Store size={15} /> De Inventario Propio
             </button>
             <button
               type="button"
-              onClick={() => setSourceType('EXTERNAL')}
+              onClick={() => {
+                setSourceType('EXTERNAL');
+                setSelectedProductId(null);
+              }}
               className={`flex items-center justify-center gap-2 py-2 rounded-lg font-bold transition-all cursor-pointer ${
                 sourceType === 'EXTERNAL'
                   ? 'bg-[#F59E0B] text-black shadow-md'
@@ -171,27 +203,107 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
             </button>
           </div>
 
-          {/* Selección o Descripción */}
+          {/* EXPLORADOR INTERACTIVO DE INVENTARIO O CASETAS (SIN OPCIONES INÚTILES) */}
           {sourceType === 'INTERNAL' ? (
-            <div className="space-y-1.5">
-              <label className="text-[#94A3B8] font-semibold">Seleccionar de Inventario Propio</label>
-              <select
-                value={selectedProductId || ''}
-                onChange={e => handleProductSelect(e.target.value)}
-                className="w-full px-3 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
-              >
-                <option value="">-- Seleccionar pieza o escribir manual --</option>
-                {productsData?.products?.map((p: any) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} (Stock: {p.stock}) - Bs. {p.salePrice}
-                  </option>
+            <div className="p-3 rounded-xl bg-[#131926] border border-[#1E293B] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <label className="text-[#94A3B8] font-bold flex items-center gap-1.5">
+                  <Package size={13} className="text-[#00E5FF]" />
+                  Explorar Inventario PhoneFix
+                </label>
+                {selectedProductId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedProductId(null);
+                      setName('');
+                      setCost(0);
+                      setPrice(0);
+                    }}
+                    className="text-[10px] text-amber-400 hover:underline font-bold cursor-pointer"
+                  >
+                    Limpiar selección (manual)
+                  </button>
+                )}
+              </div>
+
+              {/* Buscador + Filtros rápidos de categoría */}
+              <div className="relative">
+                <Search size={13} className="absolute left-3 top-2.5 text-slate-500" />
+                <input
+                  type="text"
+                  value={inventorySearch}
+                  onChange={e => setInventorySearch(e.target.value)}
+                  placeholder="Buscar pantalla, vidrio templado, funda, batería..."
+                  className="w-full pl-8 pr-3 py-2 bg-[#0D121F] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white placeholder-[#64748B] outline-none"
+                />
+              </div>
+
+              <div className="flex items-center gap-1 flex-wrap">
+                {([
+                  ['ALL', 'Todos'],
+                  ['ACCESORIO', 'Accesorios'],
+                  ['REPUESTO', 'Repuestos'],
+                  ['SERVICIO', 'Servicios']
+                ] as const).map(([catKey, catLbl]) => (
+                  <button
+                    key={catKey}
+                    type="button"
+                    onClick={() => setInventoryCat(catKey)}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                      inventoryCat === catKey
+                        ? 'bg-[#00E5FF]/20 text-[#00E5FF] border border-[#00E5FF]/40'
+                        : 'bg-[#0D121F] text-slate-400 border border-[#1E293B] hover:text-white'
+                    }`}
+                  >
+                    {catLbl}
+                  </button>
                 ))}
-              </select>
+              </div>
+
+              {/* Lista táctil de productos */}
+              <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
+                {filteredProducts.length === 0 ? (
+                  <p className="text-center text-[11px] text-slate-500 py-3">
+                    No hay coincidencias en inventario. Puedes escribir el ítem manualmente abajo.
+                  </p>
+                ) : (
+                  filteredProducts.map(p => {
+                    const isSelected = selectedProductId === p.id;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => handleSelectProduct(p)}
+                        className={`w-full text-left px-3 py-2 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer ${
+                          isSelected
+                            ? 'bg-cyan-500/15 border-cyan-400 text-white'
+                            : 'bg-[#0D121F] border-[#1E293B] text-slate-300 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold truncate flex items-center gap-1.5">
+                            {isSelected && <Check size={12} className="text-cyan-400 shrink-0" />}
+                            <span className="truncate">{p.name}</span>
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {p.category} {p.isStockManaged ? `• Stock: ${p.stock}` : '• Sin límite stock'}
+                            {p.location ? ` • ${p.location}` : ''}
+                          </div>
+                        </div>
+                        <span className="font-mono font-extrabold text-[#00E5FF] shrink-0">
+                          Bs. {Number(p.salePrice).toFixed(0)}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
             </div>
           ) : (
-            <div className="space-y-1.5">
+            <div className="p-3 rounded-xl bg-[#131926] border border-[#1E293B] space-y-2.5">
               <div className="flex items-center justify-between">
-                <label className="text-[#94A3B8] font-semibold">Proveedor / Caseta</label>
+                <label className="text-[#94A3B8] font-bold">Seleccionar Caseta / Proveedor</label>
                 <button
                   type="button"
                   onClick={() => setIsSupplierModalOpen(true)}
@@ -200,87 +312,93 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
                   <Plus size={12} /> Nueva Caseta
                 </button>
               </div>
-              <select
-                value={supplierId || ''}
-                onChange={e => setSupplierId(parseInt(e.target.value) || null)}
-                className="w-full px-3 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#F59E0B]"
-              >
-                <option value="">-- Seleccionar Caseta / Proveedor --</option>
-                {suppliersData?.suppliers?.map((s: any) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name} {s.boothNumber ? `(Caseta ${s.boothNumber})` : ''}
-                  </option>
-                ))}
-              </select>
 
-              {/* Selector de Canal de Egreso */}
-              <div className="space-y-1 pt-1">
-                <label className="text-[#94A3B8] font-semibold text-[11px] block">
-                  Canal de Egreso / Pago a Caseta:
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('EFECTIVO')}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                      paymentMethod === 'EFECTIVO'
-                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
-                        : 'bg-[#131926] text-slate-400 border-slate-800 hover:text-white'
-                    }`}
-                  >
-                    💵 Efectivo (Caja Chica)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPaymentMethod('QR')}
-                    className={`py-2 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
-                      paymentMethod === 'QR'
-                        ? 'bg-blue-500/20 text-blue-300 border-blue-500/40 shadow-sm'
-                        : 'bg-[#131926] text-slate-400 border-slate-800 hover:text-white'
-                    }`}
-                  >
-                    📱 QR / Banco Empresa
-                  </button>
-                </div>
+              <div className="relative">
+                <Search size={13} className="absolute left-3 top-2.5 text-slate-500" />
+                <input
+                  type="text"
+                  value={supplierSearch}
+                  onChange={e => setSupplierSearch(e.target.value)}
+                  placeholder="Buscar caseta o mercado (ej. Chiriguano, Ramada)..."
+                  className="w-full pl-8 pr-3 py-2 bg-[#0D121F] border border-[#1E293B] focus:border-[#F59E0B] rounded-xl text-white placeholder-[#64748B] outline-none"
+                />
+              </div>
+
+              <div className="max-h-28 overflow-y-auto space-y-1 pr-1">
+                {externalSuppliers.length === 0 ? (
+                  <p className="text-center text-[11px] text-slate-500 py-2">
+                    Sin casetas externas registradas. Crea una con "+ Nueva Caseta".
+                  </p>
+                ) : (
+                  externalSuppliers.map(s => {
+                    const isSelected = supplierId === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setSupplierId(isSelected ? null : s.id)}
+                        className={`w-full text-left px-3 py-2 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer ${
+                          isSelected
+                            ? 'bg-amber-500/15 border-amber-400 text-white'
+                            : 'bg-[#0D121F] border-[#1E293B] text-slate-300 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="font-bold truncate flex items-center gap-1.5">
+                            {isSelected && <Check size={12} className="text-amber-400 shrink-0" />}
+                            <span className="truncate">{s.name}</span>
+                          </div>
+                          {(s.marketPlace || s.boothNumber) && (
+                            <div className="text-[10px] text-slate-400 truncate">
+                              {s.marketPlace || ''} {s.boothNumber ? `• ${s.boothNumber}` : ''}
+                            </div>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })
+                )}
               </div>
             </div>
           )}
 
+          {/* Descripción */}
           <div className="space-y-1.5">
-            <label className="text-[#94A3B8] font-semibold">Descripción de la Pieza o Servicio *</label>
+            <label className="text-[#94A3B8] font-semibold">Descripción de la Pieza, Accesorio o Servicio *</label>
             <input
               type="text"
               required
               value={name}
               onChange={e => setName(e.target.value)}
-              placeholder="Ej. Pantalla OLED Original, Pin de Carga, M/O"
+              placeholder="Ej. Pantalla OLED Original, Vidrio Templado 9D, Pin de Carga..."
               className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] outline-none focus:border-[#00E5FF]"
             />
           </div>
 
-          {/* Indicador de Presupuesto Aprobado */}
+          {/* Indicador de Presupuesto */}
           {budgetCap > 0 && (
-            <div className="p-3 bg-[#0D121F] rounded-xl border border-slate-800 text-[11px] flex items-center justify-between">
-              <span className="text-slate-400">Presupuesto Aprobado: <strong className="text-white font-mono">Bs. {budgetCap}</strong></span>
-              <span className="text-slate-400">Gasto Actual: <strong className={`font-mono ${currentCost > budgetCap ? 'text-red-400' : 'text-cyan-400'}`}>Bs. {currentCost}</strong></span>
+            <div className="p-2.5 bg-[#0D121F] rounded-xl border border-slate-800 text-[11px] flex items-center justify-between">
+              <span className="text-slate-400">Presupuesto Actual: <strong className="text-white font-mono">Bs. {budgetCap}</strong></span>
+              <span className="text-slate-400">Costo Piezas: <strong className={`font-mono ${currentCost > budgetCap ? 'text-red-400' : 'text-cyan-400'}`}>Bs. {currentCost}</strong></span>
             </div>
           )}
 
           {budgetCap > 0 && Number(cost || 0) + currentCost > (budgetCap + (addsToTotal ? Number(price || 0) : 0)) && (
-            <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-[11px] font-bold flex items-center gap-1.5">
-              <span>⚠️ Este gasto superará el total acordado con el cliente (Bs. {(budgetCap + (addsToTotal ? Number(price || 0) : 0)).toFixed(2)}).</span>
+            <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-[11px] font-bold">
+              ⚠️ Este costo superará el total acordado con el cliente (Bs. {(budgetCap + (addsToTotal ? Number(price || 0) : 0)).toFixed(2)}).
             </div>
           )}
 
           {/* Costo vs Precio */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-[#94A3B8] font-semibold">Costo Real Caja Chica (Bs.)</label>
+              <label className="text-[#94A3B8] font-semibold">Costo Compra / Caseta (Bs.)</label>
               <input
                 type="number"
                 min="0"
                 step="0.5"
                 value={cost}
+                onFocus={e => e.target.select()}
                 onChange={e => setCost(e.target.value === '' ? '' : parseFloat(e.target.value))}
                 className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
                 placeholder="0.00"
@@ -293,12 +411,90 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
                 min="0"
                 step="0.5"
                 value={price}
+                onFocus={e => e.target.select()}
                 onChange={e => setPrice(e.target.value === '' ? '' : parseFloat(e.target.value))}
                 className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-[#00E5FF] font-bold outline-none focus:border-[#00E5FF]"
                 placeholder="0.00"
               />
             </div>
           </div>
+
+          {/* Switch de Estado de Pago (Contado Efectivo/QR vs Pendiente/Deuda) */}
+          {(sourceType === 'EXTERNAL' || Number(cost || 0) > 0) && (
+            <div className={`p-3 rounded-xl border space-y-2.5 transition-all ${
+              isPaid
+                ? 'bg-emerald-500/10 border-emerald-500/35'
+                : 'bg-amber-500/10 border-amber-500/35'
+            }`}>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-white flex items-center gap-1.5">
+                    {isPaid ? (
+                      <>
+                        <Check size={13} className="text-emerald-400" />
+                        <span>Pagado al Contado Ahora</span>
+                      </>
+                    ) : (
+                      <>
+                        <Clock size={13} className="text-amber-400" />
+                        <span>Pendiente de Pago (Deuda a Caseta)</span>
+                      </>
+                    )}
+                  </p>
+                  <p className="text-[10px] text-slate-300">
+                    {isPaid
+                      ? 'Se descontará de tu Caja / Banco QR en este instante.'
+                      : 'NO descuenta caja todavía; queda en "Deudas & Casetas" para pagar al final del día.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsPaid(prev => !prev)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    isPaid ? 'bg-emerald-500' : 'bg-[#334155]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow-md ${
+                      isPaid ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {isPaid && (
+                <div className="pt-2 border-t border-emerald-500/20 space-y-1.5">
+                  <label className="text-[#94A3B8] font-semibold text-[11px] block">
+                    Canal de Pago Utilizado:
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('EFECTIVO')}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                        paymentMethod === 'EFECTIVO'
+                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                          : 'bg-[#0D121F] text-slate-400 border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      💵 Efectivo (Caja)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentMethod('QR')}
+                      className={`py-2 px-3 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                        paymentMethod === 'QR'
+                          ? 'bg-blue-500/20 text-blue-300 border-blue-500/40'
+                          : 'bg-[#0D121F] text-slate-400 border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      📱 QR / Banco
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Switch: Sumar precio extra al total a cobrar al cliente */}
           <div className={`p-3 rounded-xl border transition-all space-y-1.5 ${
@@ -341,32 +537,26 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
             )}
           </div>
 
-          {/* Alerta si compra externa con caja cerrada */}
-          {!isCajaOpen && (sourceType === 'EXTERNAL' || Number(cost) > 0) && (
+          {!isCajaOpen && requiresOpenCashNow && (
             <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl flex items-center gap-2 text-red-400 text-xs">
               <Lock size={16} className="shrink-0" />
-              <span>Caja Cerrada: Para comprar repuestos o realizar salidas de dinero, debe abrir la caja primero.</span>
+              <span>Caja Cerrada: Para pagar al contado ahora debes abrir la caja, o desactivar el switch para dejarlo como Deuda Pendiente.</span>
             </div>
           )}
 
           {/* Botón Submit */}
-          <div className="pt-2">
+          <div className="pt-1">
             <button
               type="submit"
-              disabled={loading || (!isCajaOpen && (sourceType === 'EXTERNAL' || Number(cost) > 0))}
+              disabled={loading || (!isCajaOpen && requiresOpenCashNow)}
               className={`w-full py-3 font-extrabold rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all text-xs ${
-                !isCajaOpen && (sourceType === 'EXTERNAL' || Number(cost) > 0)
+                !isCajaOpen && requiresOpenCashNow
                   ? 'bg-red-500/20 text-red-400 border border-red-500/30 cursor-not-allowed opacity-60'
                   : 'bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] shadow-[#00E5FF]/20 cursor-pointer disabled:opacity-50'
               }`}
             >
               {loading ? (
                 <RefreshCw size={14} className="animate-spin" />
-              ) : !isCajaOpen && (sourceType === 'EXTERNAL' || Number(cost) > 0) ? (
-                <>
-                  <Lock size={15} />
-                  Caja Cerrada - Compra Bloqueada
-                </>
               ) : (
                 <>
                   <Plus size={16} />
@@ -375,7 +565,6 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
               )}
             </button>
           </div>
-
         </form>
 
         <SupplierModal
@@ -386,7 +575,6 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
             if (newSup?.id) setSupplierId(newSup.id);
           }}
         />
-
       </div>
     </div>
   );

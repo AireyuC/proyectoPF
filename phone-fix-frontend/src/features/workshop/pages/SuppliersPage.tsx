@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { gql } from '@apollo/client';
 import { 
   Store, Plus, Search, MapPin, Phone, User, 
-  MessageCircle, Edit3, Trash2, ShieldCheck, Tag
+  MessageCircle, Edit3, Trash2, ShieldCheck, Tag, Package, CreditCard
 } from 'lucide-react';
 import { SupplierModal } from '../components/SupplierModal';
 import type { SupplierData } from '../components/SupplierModal';
@@ -229,9 +230,27 @@ export const SuppliersPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Botón WhatsApp de Contacto Directo */}
-                {hasPhone && (
-                  <div className="mt-4 pt-3 border-t border-slate-800/80">
+                {/* Acciones Directas: Inventario Propio o Compras/Deudas + WhatsApp */}
+                <div className="mt-4 pt-3 border-t border-slate-800/80 space-y-2">
+                  {supplier.isInternal ? (
+                    <Link
+                      to="/inventario"
+                      className="w-full py-2 px-3 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 border border-blue-500/35 text-blue-300 text-xs font-bold flex items-center justify-center gap-2 transition"
+                    >
+                      <Package className="w-4 h-4" />
+                      Explorar Inventario Propio
+                    </Link>
+                  ) : (
+                    <Link
+                      to={`/deudas?supplierId=${supplier.id}`}
+                      className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-bold flex items-center justify-center gap-2 transition"
+                    >
+                      <CreditCard className="w-4 h-4" />
+                      Ver Compras y Deudas de esta Caseta
+                    </Link>
+                  )}
+
+                  {hasPhone && (
                     <a
                       href={`https://wa.me/591${cleanPhone}?text=${encodeURIComponent('Hola, te consulto de PhoneFix Montero por cotización de repuestos.')}`}
                       target="_blank"
@@ -241,8 +260,8 @@ export const SuppliersPage: React.FC = () => {
                       <MessageCircle className="w-4 h-4" />
                       Consultar Precios por WhatsApp
                     </a>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             );
           })}

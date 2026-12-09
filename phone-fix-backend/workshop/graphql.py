@@ -162,11 +162,14 @@ class RepairPartItemType:
     cost: float
     price: float
     is_paid: bool
+    paid_at: Optional[str]
+    paid_by_name: Optional[str]
     adds_to_total: bool
     payment_method: str
+    supplier_id: Optional[int]
     supplier_name: Optional[str]
     product_name: Optional[str]
-    created_at: str = ""
+    created_at: str
 
     @classmethod
     def from_model(cls, p: RepairPartItem) -> "RepairPartItemType":
@@ -177,11 +180,62 @@ class RepairPartItemType:
             cost=float(p.cost),
             price=float(p.price),
             is_paid=p.is_paid,
+            paid_at=p.paid_at.isoformat() if getattr(p, 'paid_at', None) else None,
+            paid_by_name=p.paid_by.username if getattr(p, 'paid_by', None) else None,
             adds_to_total=bool(getattr(p, 'adds_to_total', False)),
             payment_method=getattr(p, 'payment_method', 'EFECTIVO') or 'EFECTIVO',
+            supplier_id=p.supplier_id,
             supplier_name=p.supplier.name if p.supplier else None,
             product_name=p.product.name if p.product else None,
             created_at=p.created_at.isoformat() if getattr(p, 'created_at', None) else ""
+        )
+
+
+@strawberry.type
+class SupplierPartDebtType:
+    id: int
+    ticket_number: str
+    order_status: str
+    order_status_display: str
+    client_name: str
+    device_label: str
+    name: str
+    source_type: str
+    cost: float
+    price: float
+    supplier_id: Optional[int]
+    supplier_name: Optional[str]
+    payment_method: str
+    is_paid: bool
+    adds_to_total: bool
+    created_at: str
+    paid_at: Optional[str]
+    paid_by_name: Optional[str]
+
+    @classmethod
+    def from_model(cls, p: RepairPartItem) -> "SupplierPartDebtType":
+        o = p.repair_order
+        dev = o.device if o else None
+        dev_label = f"{dev.brand} {dev.model}".strip() if dev else "Equipo"
+        return cls(
+            id=p.id,
+            ticket_number=o.ticket_number if o else "",
+            order_status=o.status if o else "",
+            order_status_display=o.get_status_display() if o else "",
+            client_name=o.client.full_name if (o and o.client) else "",
+            device_label=dev_label,
+            name=p.name,
+            source_type=p.source_type,
+            cost=float(p.cost),
+            price=float(p.price),
+            supplier_id=p.supplier_id,
+            supplier_name=p.supplier.name if p.supplier else "Sin Caseta Asignada",
+            payment_method=getattr(p, 'payment_method', 'EFECTIVO') or 'EFECTIVO',
+            is_paid=bool(p.is_paid),
+            adds_to_total=bool(getattr(p, 'adds_to_total', False)),
+            created_at=p.created_at.isoformat() if getattr(p, 'created_at', None) else "",
+            paid_at=p.paid_at.isoformat() if getattr(p, 'paid_at', None) else None,
+            paid_by_name=p.paid_by.username if getattr(p, 'paid_by', None) else None,
         )
 
 @strawberry.type
@@ -375,6 +429,52 @@ class WorkshopQuery:
         return [SupplierType.from_model(s) for s in qs]
 
     @strawberry.field
+    def supplier_parts_ledger(
+        self,
+        info: strawberry.Info,
+        supplier_id: Optional[int] = None,
+        is_paid: Optional[bool] = None,
+        start_date: Optional[str] = None,
+        end_date: Optional[str] = None,
+        search: Optional[str] = None,
+    ) -> List[SupplierPartDebtType]:
+        """Listado de compras/repuestos externos por caseta con fecha/hora de adquisición y estado de pago (Deudas)"""
+        require_auth(info)
+        qs = (
+            RepairPartItem.objects
+            .select_related('repair_order', 'repair_order__client', 'repair_order__device', 'supplier', 'paid_by')
+            .filter(source_type=RepairPartItem.SourceType.EXTERNAL)
+            .order_by('is_paid', '-created_at')
+        )
+        if supplier_id is not None:
+            qs = qs.filter(supplier_id=supplier_id)
+        if is_paid is not None:
+            qs = qs.filter(is_paid=is_paid)
+        if start_date:
+            try:
+                sd = datetime.strptime(start_date.strip(), "%Y-%m-%d").date()
+                qs = qs.filter(created_at__gte=timezone.make_aware(datetime.combine(sd, datetime.min.time())))
+            except Exception:
+                pass
+        if end_date:
+            try:
+                ed = datetime.strptime(end_date.strip(), "%Y-%m-%d").date()
+                qs = qs.filter(created_at__lte=timezone.make_aware(datetime.combine(ed, datetime.max.time())))
+            except Exception:
+                pass
+        if search and search.strip():
+            q = search.strip()
+            qs = qs.filter(
+                Q(name__icontains=q)
+                | Q(repair_order__ticket_number__icontains=q)
+                | Q(repair_order__client__full_name__icontains=q)
+                | Q(repair_order__device__brand__icontains=q)
+                | Q(repair_order__device__model__icontains=q)
+                | Q(supplier__name__icontains=q)
+            )
+        return [SupplierPartDebtType.from_model(p) for p in qs]
+
+    @strawberry.field
     def abandonment_candidates(self, info: strawberry.Info) -> List[RepairOrderType]:
         """Dispositivos en taller con más de 90 días sin retirar ni declarados abandono aún"""
         require_auth(info)
@@ -565,16 +665,18 @@ class WorkshopMutation:
 
     @strawberry.mutation
     def add_repair_part(self, info: strawberry.Info, input: AddRepairPartInput) -> RepairPartItemType:
-        require_auth(info)
+        user = require_auth(info)
         if input.cost < 0 or input.price < 0:
             raise ValueError("El costo y el precio del repuesto no pueden ser negativos.")
-        if input.cost > 0 or input.source_type == RepairPartItem.SourceType.EXTERNAL:
+        # Solo exige caja abierta si realmente sale dinero ahora (pagado al contado con costo > 0)
+        if input.is_paid and input.cost > 0:
             assert_cash_session_open()
         order = RepairOrder.objects.get(ticket_number=input.ticket_number)
         if order.status in [RepairOrder.Status.ENTREGADO_REPARADO, RepairOrder.Status.ENTREGADO_SIN_REPARAR, RepairOrder.Status.DECLARADO_ABANDONO]:
             raise PermissionError("Esta orden ya ha sido entregada y cerrada. No se pueden agregar repuestos adicionales.")
 
         supplier = Supplier.objects.filter(id=input.supplier_id).first() if input.supplier_id else None
+        now = timezone.now()
 
         with transaction.atomic():
             product = Product.objects.select_for_update().filter(id=input.product_id).first() if input.product_id else None
@@ -586,6 +688,7 @@ class WorkshopMutation:
                 product.stock = product.stock - 1
                 product.save(update_fields=['stock'])
 
+            is_paid_flag = bool(input.is_paid)
             part = RepairPartItem.objects.create(
                 repair_order=order,
                 source_type=input.source_type,
@@ -594,10 +697,12 @@ class WorkshopMutation:
                 cost=Decimal(str(input.cost)),
                 price=Decimal(str(input.price)),
                 supplier=supplier,
-                payment_method=input.payment_method or "EFECTIVO",
-                is_paid=input.is_paid,
+                payment_method="QR" if (input.payment_method or "").upper() == "QR" else "EFECTIVO",
+                is_paid=is_paid_flag,
+                paid_at=now if is_paid_flag else None,
+                paid_by=user if is_paid_flag else None,
                 adds_to_total=bool(input.adds_to_total),
-                created_at=timezone.now()
+                created_at=now
             )
 
             # Si es un accesorio o extra adicional al presupuesto, sumar su precio al total a cobrar
@@ -624,9 +729,9 @@ class WorkshopMutation:
         if order.status in [RepairOrder.Status.ENTREGADO_REPARADO, RepairOrder.Status.ENTREGADO_SIN_REPARAR, RepairOrder.Status.DECLARADO_ABANDONO]:
             raise PermissionError("Esta orden ya fue entregada y cerrada. Los repuestos son inmutables.")
 
-        if part.source_type == RepairPartItem.SourceType.EXTERNAL and part.cost > 0:
+        if part.source_type == RepairPartItem.SourceType.EXTERNAL and part.is_paid and part.cost > 0:
             active_session = assert_cash_session_open()
-            part_ts = part.created_at if getattr(part, 'created_at', None) else order.created_at
+            part_ts = part.paid_at if getattr(part, 'paid_at', None) else (part.created_at if getattr(part, 'created_at', None) else order.created_at)
             if part_ts < active_session.opened_at and not user.is_admin():
                 raise PermissionError("Este gasto en repuesto pertenece a una sesión de caja anterior ya cerrada. Solo el Administrador puede anularlo.")
 
@@ -652,6 +757,39 @@ class WorkshopMutation:
 
         order.refresh_from_db()
         return RepairOrderType.from_model(order)
+
+    @strawberry.mutation
+    def pay_repair_parts(
+        self,
+        info: strawberry.Info,
+        part_ids: List[int],
+        payment_method: str = "EFECTIVO"
+    ) -> List[SupplierPartDebtType]:
+        """Liquida uno o varios repuestos pendientes a caseta/proveedor (Efectivo o QR) registrando el egreso en la sesión activa"""
+        user = require_auth(info)
+        assert_cash_session_open()
+        if not part_ids:
+            raise ValueError("Debe seleccionar al menos un repuesto pendiente para liquidar.")
+
+        norm_method = "QR" if (payment_method or "").upper() == "QR" else "EFECTIVO"
+        now = timezone.now()
+
+        with transaction.atomic():
+            parts = list(
+                RepairPartItem.objects.select_for_update()
+                .select_related('repair_order', 'repair_order__client', 'repair_order__device', 'supplier', 'paid_by')
+                .filter(id__in=part_ids, source_type=RepairPartItem.SourceType.EXTERNAL, is_paid=False)
+            )
+            if not parts:
+                raise ValueError("Los repuestos seleccionados ya fueron pagados o no existen.")
+            for p in parts:
+                p.is_paid = True
+                p.paid_at = now
+                p.paid_by = user
+                p.payment_method = norm_method
+                p.save(update_fields=['is_paid', 'paid_at', 'paid_by', 'payment_method'])
+
+        return [SupplierPartDebtType.from_model(p) for p in parts]
 
     @strawberry.mutation
     def deliver_repair_order(
@@ -852,6 +990,39 @@ class WorkshopMutation:
         generate_repair_invoice_pdf(order)
         order.refresh_from_db()
         return RepairOrderType.from_model(order)
+
+    @strawberry.mutation
+    def pay_repair_parts(
+        self,
+        info: strawberry.Info,
+        part_ids: List[int],
+        payment_method: str = "EFECTIVO"
+    ) -> List[SupplierPartDebtType]:
+        """Liquida uno o varios repuestos pendientes a caseta/proveedor (Efectivo o QR) registrando el egreso en la sesión activa"""
+        user = require_auth(info)
+        assert_cash_session_open()
+        if not part_ids:
+            raise ValueError("Debe seleccionar al menos un repuesto pendiente para liquidar.")
+
+        norm_method = "QR" if (payment_method or "").upper() == "QR" else "EFECTIVO"
+        now = timezone.now()
+
+        with transaction.atomic():
+            parts = list(
+                RepairPartItem.objects.select_for_update()
+                .select_related('repair_order', 'repair_order__client', 'repair_order__device', 'supplier', 'paid_by')
+                .filter(id__in=part_ids, source_type=RepairPartItem.SourceType.EXTERNAL, is_paid=False)
+            )
+            if not parts:
+                raise ValueError("Los repuestos seleccionados ya fueron pagados o no existen.")
+            for p in parts:
+                p.is_paid = True
+                p.paid_at = now
+                p.paid_by = user
+                p.payment_method = norm_method
+                p.save(update_fields=['is_paid', 'paid_at', 'paid_by', 'payment_method'])
+
+        return [SupplierPartDebtType.from_model(p) for p in parts]
 
     @strawberry.mutation
     def create_photo_upload_session(self, info: strawberry.Info) -> PhotoUploadSessionType:

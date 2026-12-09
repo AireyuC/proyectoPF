@@ -13,6 +13,7 @@ import { CashClosePage } from './features/sales/pages/CashClosePage';
 import { ClientsPage } from './features/clients/pages/ClientsPage';
 import { UsersPage } from './features/staff/pages/UsersPage';
 import { SuppliersPage } from './features/workshop/pages/SuppliersPage';
+import { DebtsPage } from './features/workshop/pages/DebtsPage';
 import { AccountingLedgerPage } from './features/sales/pages/AccountingLedgerPage';
 import { MobilePhotoCapturePage } from './features/reception/pages/MobilePhotoCapturePage';
 
@@ -49,6 +50,11 @@ function App() {
             {/* Directorio de Proveedores y Casetas */}
             <Route element={<PermissionRoute permission="taller.reparaciones.ver" />}>
               <Route path="proveedores" element={<SuppliersPage />} />
+            </Route>
+
+            {/* Deudas y Compras a Casetas */}
+            <Route element={<PermissionRoute permission="taller.deudas.gestionar" />}>
+              <Route path="deudas" element={<DebtsPage />} />
             </Route>
             
             {/* Venta Mostrador (POS) */}

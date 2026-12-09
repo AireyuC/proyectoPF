@@ -160,8 +160,11 @@ export const GET_REPAIR_ORDERS = gql`
         cost
         price
         isPaid
+        paidAt
+        paidByName
         addsToTotal
         paymentMethod
+        supplierId
         supplierName
         createdAt
       }
@@ -237,8 +240,11 @@ export const GET_REPAIR_ORDER = gql`
         cost
         price
         isPaid
+        paidAt
+        paidByName
         addsToTotal
         paymentMethod
+        supplierId
         supplierName
         createdAt
       }
@@ -312,8 +318,12 @@ export const ADD_REPAIR_PART = gql`
       sourceType
       cost
       price
+      isPaid
+      paidAt
+      paidByName
       addsToTotal
       paymentMethod
+      supplierId
       supplierName
       createdAt
     }
@@ -336,8 +346,11 @@ export const REMOVE_REPAIR_PART = gql`
         cost
         price
         isPaid
+        paidAt
+        paidByName
         addsToTotal
         paymentMethod
+        supplierId
         supplierName
         createdAt
       }
@@ -463,6 +476,55 @@ export const UPDATE_SUPPLIER = gql`
 export const DELETE_SUPPLIER = gql`
   mutation DeleteSupplier($id: Int!) {
     deleteSupplier(id: $id)
+  }
+`;
+
+export const GET_SUPPLIER_PARTS_LEDGER = gql`
+  query GetSupplierPartsLedger(
+    $supplierId: Int
+    $isPaid: Boolean
+    $startDate: String
+    $endDate: String
+    $search: String
+  ) {
+    supplierPartsLedger(
+      supplierId: $supplierId
+      isPaid: $isPaid
+      startDate: $startDate
+      endDate: $endDate
+      search: $search
+    ) {
+      id
+      ticketNumber
+      orderStatus
+      orderStatusDisplay
+      clientName
+      deviceLabel
+      name
+      sourceType
+      cost
+      price
+      supplierId
+      supplierName
+      paymentMethod
+      isPaid
+      addsToTotal
+      createdAt
+      paidAt
+      paidByName
+    }
+  }
+`;
+
+export const PAY_REPAIR_PARTS = gql`
+  mutation PayRepairParts($partIds: [Int!]!, $paymentMethod: String!) {
+    payRepairParts(partIds: $partIds, paymentMethod: $paymentMethod) {
+      id
+      isPaid
+      paidAt
+      paidByName
+      paymentMethod
+    }
   }
 `;
 

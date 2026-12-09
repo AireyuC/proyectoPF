@@ -15,6 +15,7 @@ import {
   Receipt,
   ShieldCheck,
   Store,
+  CreditCard,
   ChevronLeft,
   ChevronRight
 } from 'lucide-react';
@@ -109,6 +110,12 @@ const MainLayout: React.FC = () => {
       label: 'Proveedores & Casetas',
       icon: <Store size={20} />,
       permission: 'taller.reparaciones.ver'
+    },
+    {
+      path: '/deudas',
+      label: 'Deudas & Casetas',
+      icon: <CreditCard size={20} />,
+      permission: 'taller.deudas.gestionar'
     },
     {
       path: '/ventas',

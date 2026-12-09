@@ -380,11 +380,13 @@ class SalesQuery:
         refunds_cash = sum((r.deposit_refunded for r in today_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
         refunds_qr = sum((r.deposit_refunded for r in today_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'QR'), Decimal('0'))
 
-        # 5. Compras de Repuestos a Casetas / Proveedores Externos (filtradas por fecha real de compra)
+        # 5. Compras de Repuestos a Casetas / Proveedores Externos PAGADAS en esta sesión (filtradas por paid_at)
         parts_session_qs = RepairPartItem.objects.filter(
             source_type=RepairPartItem.SourceType.EXTERNAL,
+            is_paid=True,
             cost__gt=0,
-            created_at__gte=start_dt
+        ).filter(
+            Q(paid_at__gte=start_dt) | Q(paid_at__isnull=True, created_at__gte=start_dt)
         )
         expenses_cash = sum((p.cost for p in parts_session_qs if getattr(p, 'payment_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
         expenses_qr = sum((p.cost for p in parts_session_qs if getattr(p, 'payment_method', 'EFECTIVO') == 'QR'), Decimal('0'))
@@ -573,32 +575,35 @@ class SalesQuery:
                         notes=f"Vuelto devuelto vía {'QR / Banco' if is_chg_qr else 'Efectivo'} sobre pago recibido de Bs. {(raw_c_in + raw_q_in):.2f}"
                     ))
 
-        # 4. Compras de Repuestos a Casetas / Proveedores Externos (por fecha real de registro/compra)
+        # 4. Compras de Repuestos a Casetas / Proveedores Externos PAGADAS (por fecha real de pago paid_at)
         parts_qs = RepairPartItem.objects.filter(
             source_type=RepairPartItem.SourceType.EXTERNAL,
+            is_paid=True,
             cost__gt=0,
-            created_at__gte=start_dt,
-            created_at__lte=end_dt
-        ).select_related('repair_order', 'supplier')
+        ).filter(
+            Q(paid_at__gte=start_dt, paid_at__lte=end_dt)
+            | Q(paid_at__isnull=True, created_at__gte=start_dt, created_at__lte=end_dt)
+        ).select_related('repair_order', 'supplier', 'paid_by')
 
         for p in parts_qs:
             c_out = float(p.cost)
             is_qr = (getattr(p, 'payment_method', 'EFECTIVO') == 'QR')
             cash_out_val = 0.0 if is_qr else c_out
             qr_out_val = c_out if is_qr else 0.0
-            part_ts = p.created_at if getattr(p, 'created_at', None) else p.repair_order.created_at
+            part_ts = p.paid_at if getattr(p, 'paid_at', None) else (p.created_at if getattr(p, 'created_at', None) else p.repair_order.created_at)
+            payer = p.paid_by.username if getattr(p, 'paid_by', None) else (p.supplier.name if p.supplier else "Caseta Externa")
             entries.append(LedgerEntryType(
                 id=f"REP-PART-{p.id}",
                 timestamp=part_ts.isoformat(),
                 entry_type="COMPRA_REPUESTO_CASETA",
-                concept=f"Compra Repuesto: {p.name} (Orden {p.repair_order.ticket_number})",
+                concept=f"Pago Repuesto: {p.name} (Orden {p.repair_order.ticket_number})",
                 reference_code=p.repair_order.ticket_number,
                 cash_in=0.0,
                 qr_in=0.0,
                 cash_out=cash_out_val,
                 qr_out=qr_out_val,
                 net_amount=-c_out,
-                user_or_tech=p.supplier.name if p.supplier else "Caseta Externa",
+                user_or_tech=payer,
                 notes=f"Proveedor: {p.supplier.name if p.supplier else 'Caseta local'} - Pago: {'QR / Banco' if is_qr else 'Efectivo (Caja Chica)'}"
             ))
 
@@ -835,12 +840,14 @@ class SalesMutation:
         refunds_cash = sum((r.deposit_refunded for r in session_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
         refunds_qr = sum((r.deposit_refunded for r in session_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'QR'), Decimal('0'))
 
-        # Egresos por compras de repuestos a casetas en la sesión (por fecha real de compra)
+        # Egresos por compras de repuestos a casetas PAGADAS en la sesión (por fecha real de pago paid_at)
         parts_session_qs = RepairPartItem.objects.filter(
             source_type=RepairPartItem.SourceType.EXTERNAL,
+            is_paid=True,
             cost__gt=0,
-            created_at__gte=start_dt,
-            created_at__lte=now
+        ).filter(
+            Q(paid_at__gte=start_dt, paid_at__lte=now)
+            | Q(paid_at__isnull=True, created_at__gte=start_dt, created_at__lte=now)
         )
         auto_expenses_cash = sum((p.cost for p in parts_session_qs if getattr(p, 'payment_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
         auto_expenses_qr = sum((p.cost for p in parts_session_qs if getattr(p, 'payment_method', 'EFECTIVO') == 'QR'), Decimal('0'))
