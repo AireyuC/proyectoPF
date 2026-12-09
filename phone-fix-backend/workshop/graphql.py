@@ -288,6 +288,10 @@ class RepairOrderType:
     invoice_number: Optional[str]
     invoice_pdf_url: Optional[str]
     invoice_generated_at: Optional[str]
+    received_by_name: Optional[str]
+    diagnosed_by_name: Optional[str]
+    repaired_by_name: Optional[str]
+    delivered_by_name: Optional[str]
     parts: List[RepairPartItemType]
     photos: List[DevicePhotoType]
 
@@ -343,6 +347,10 @@ class RepairOrderType:
             invoice_number=o.invoice_number,
             invoice_pdf_url=get_public_url(o.invoice_pdf_key) if o.invoice_pdf_key else None,
             invoice_generated_at=o.invoice_generated_at.isoformat() if o.invoice_generated_at else None,
+            received_by_name=o.received_by.username if getattr(o, 'received_by', None) else None,
+            diagnosed_by_name=o.diagnosed_by.username if getattr(o, 'diagnosed_by', None) else None,
+            repaired_by_name=o.repaired_by.username if getattr(o, 'repaired_by', None) else None,
+            delivered_by_name=o.delivered_by.username if getattr(o, 'delivered_by', None) else None,
             parts=[RepairPartItemType.from_model(p) for p in o.parts.all()],
             photos=[DevicePhotoType.from_model(p) for p in o.device.photos.all().order_by('created_at')] if o.device else []
         )
@@ -400,7 +408,9 @@ class WorkshopQuery:
         search: Optional[str] = None
     ) -> List[RepairOrderType]:
         require_auth(info)
-        qs = RepairOrder.objects.select_related('client', 'device', 'supplier').prefetch_related('parts', 'parts__supplier', 'parts__product', 'device__photos').all()
+        qs = RepairOrder.objects.select_related(
+            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts', 'parts__supplier', 'parts__product', 'parts__paid_by', 'device__photos').all()
         if status:
             qs = qs.filter(status=status)
         if search:
@@ -417,7 +427,9 @@ class WorkshopQuery:
     @strawberry.field
     def repair_order(self, info: strawberry.Info, ticket_number: str) -> Optional[RepairOrderType]:
         require_auth(info)
-        o = RepairOrder.objects.filter(ticket_number=ticket_number).select_related('client', 'device', 'supplier').prefetch_related('parts', 'parts__supplier', 'parts__product', 'device__photos').first()
+        o = RepairOrder.objects.filter(ticket_number=ticket_number).select_related(
+            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts', 'parts__supplier', 'parts__product', 'parts__paid_by', 'device__photos').first()
         return RepairOrderType.from_model(o) if o else None
 
     @strawberry.field
@@ -557,7 +569,7 @@ class WorkshopMutation:
 
     @strawberry.mutation
     def create_repair_order(self, info: strawberry.Info, input: CreateRepairOrderInput) -> RepairOrderType:
-        require_auth(info)
+        user = require_auth(info)
         assert_cash_session_open()
         if input.estimated_total < 0 or input.deposit_cash < 0 or input.deposit_qr < 0:
             raise ValueError("Los montos de presupuesto o anticipo no pueden ser negativos.")
@@ -619,7 +631,8 @@ class WorkshopMutation:
                 deposit_date=deposit_date,
                 delivery_promise_date=promise_date,
                 initial_photo_key=input.initial_photo_key,
-                warranty=RepairOrder.WarrantyPeriod.THREE_WEEKS
+                warranty=RepairOrder.WarrantyPeriod.THREE_WEEKS,
+                received_by=user,
             )
 
             # Asociar las fotos tomadas en esa sesión al nuevo dispositivo y liberar el campo de reserva temporal
@@ -643,7 +656,7 @@ class WorkshopMutation:
         tech_observations: Optional[str] = None,
         accessories_notes: Optional[str] = None
     ) -> Optional[RepairOrderType]:
-        require_auth(info)
+        user = require_auth(info)
         order = RepairOrder.objects.filter(ticket_number=ticket_number).first()
         if not order:
             return None
@@ -654,12 +667,20 @@ class WorkshopMutation:
         order.status = status
         if technician_notes is not None:
             order.technician_notes = technician_notes
+            if technician_notes.strip() and not order.diagnosed_by_id:
+                order.diagnosed_by = user
         if authorized_work is not None:
             order.authorized_work = authorized_work
         if tech_observations is not None:
             order.tech_observations = tech_observations
         if accessories_notes is not None:
             order.accessories_notes = accessories_notes.strip() or None
+
+        if status in [RepairOrder.Status.DIAGNOSTICO, RepairOrder.Status.ESPERA_CLIENTE]:
+            order.diagnosed_by = user
+        elif status in [RepairOrder.Status.EN_PROCESO, RepairOrder.Status.REPARADO_ESPERA, RepairOrder.Status.NO_REPARABLE_ESPERA]:
+            order.repaired_by = user
+
         order.save()
         return RepairOrderType.from_model(order)
 
@@ -805,7 +826,7 @@ class WorkshopMutation:
         change_amount: float = 0.0,
         change_method: Optional[str] = "EFECTIVO"
     ) -> Optional[RepairOrderType]:
-        require_auth(info)
+        user = require_auth(info)
         if final_payment_cash < 0 or final_payment_qr < 0 or change_amount < 0:
             raise ValueError("Los montos de pago o cambio no pueden ser negativos.")
         if final_payment_cash > 0 or final_payment_qr > 0 or change_amount > 0:
@@ -845,10 +866,13 @@ class WorkshopMutation:
                 order.status = RepairOrder.Status.ENTREGADO_SIN_REPARAR
                 order.warranty = RepairOrder.WarrantyPeriod.NO_WARRANTY
 
+            order.delivered_by = user
             order.set_delivered()
 
         try:
-            order = RepairOrder.objects.select_related('client', 'device', 'supplier').prefetch_related('parts').get(pk=order.pk)
+            order = RepairOrder.objects.select_related(
+                'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+            ).prefetch_related('parts').get(pk=order.pk)
             generate_repair_invoice_pdf(order)
             order.refresh_from_db()
         except Exception as e:
@@ -865,7 +889,7 @@ class WorkshopMutation:
         refund_method: Optional[str] = "EFECTIVO",
         reason: Optional[str] = None
     ) -> Optional[RepairOrderType]:
-        require_auth(info)
+        user = require_auth(info)
         if refund_cash < 0:
             raise ValueError("El monto de devolución no puede ser negativo.")
         if refund_cash > 0:
@@ -888,6 +912,7 @@ class WorkshopMutation:
             order.status = RepairOrder.Status.ENTREGADO_SIN_REPARAR
             order.warranty = RepairOrder.WarrantyPeriod.NO_WARRANTY
             order.delivered_at = timezone.now()
+            order.delivered_by = user
             method_label = "QR / Banco" if order.deposit_refund_method == "QR" else "Efectivo"
             if reason:
                 order.tech_observations = f"Devolución seña ({method_label}): {reason}"
@@ -897,7 +922,9 @@ class WorkshopMutation:
             order.save()
 
         try:
-            order = RepairOrder.objects.select_related('client', 'device', 'supplier').prefetch_related('parts').get(pk=order.pk)
+            order = RepairOrder.objects.select_related(
+                'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+            ).prefetch_related('parts').get(pk=order.pk)
             generate_repair_invoice_pdf(order)
             order.refresh_from_db()
         except Exception as e:
@@ -947,10 +974,12 @@ class WorkshopMutation:
         status: Optional[str] = None
     ) -> Optional[RepairOrderType]:
         """Permite fijar o actualizar el presupuesto cotizado, fecha prometida y notas internas tras el diagnóstico"""
-        require_auth(info)
+        user = require_auth(info)
         if estimated_total < 0:
             raise ValueError("El presupuesto cotizado no puede ser negativo.")
-        order = RepairOrder.objects.filter(ticket_number=ticket_number).select_related('client', 'device', 'supplier').prefetch_related('parts').first()
+        order = RepairOrder.objects.filter(ticket_number=ticket_number).select_related(
+            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts').first()
         if not order:
             return None
 
@@ -960,6 +989,8 @@ class WorkshopMutation:
         order.estimated_total = Decimal(str(estimated_total))
         if technician_notes is not None:
             order.technician_notes = technician_notes
+            if technician_notes.strip() and not order.diagnosed_by_id:
+                order.diagnosed_by = user
         if authorized_work is not None:
             order.authorized_work = authorized_work
         if tech_observations is not None:
@@ -976,6 +1007,10 @@ class WorkshopMutation:
                 order.delivery_promise_date = None
         if status:
             order.status = status
+            if status in [RepairOrder.Status.DIAGNOSTICO, RepairOrder.Status.ESPERA_CLIENTE]:
+                order.diagnosed_by = user
+            elif status in [RepairOrder.Status.EN_PROCESO, RepairOrder.Status.REPARADO_ESPERA, RepairOrder.Status.NO_REPARABLE_ESPERA]:
+                order.repaired_by = user
         order.save()
         return RepairOrderType.from_model(order)
 
@@ -983,46 +1018,15 @@ class WorkshopMutation:
     def generate_repair_invoice(self, info: strawberry.Info, ticket_number: str) -> Optional[RepairOrderType]:
         """Genera comprobante oficial con logo PhoneFix, sube a MinIO y actualiza la orden"""
         require_auth(info)
-        order = RepairOrder.objects.filter(ticket_number=ticket_number).select_related('client', 'device', 'supplier').prefetch_related('parts').first()
+        order = RepairOrder.objects.filter(ticket_number=ticket_number).select_related(
+            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts').first()
         if not order:
             return None
 
         generate_repair_invoice_pdf(order)
         order.refresh_from_db()
         return RepairOrderType.from_model(order)
-
-    @strawberry.mutation
-    def pay_repair_parts(
-        self,
-        info: strawberry.Info,
-        part_ids: List[int],
-        payment_method: str = "EFECTIVO"
-    ) -> List[SupplierPartDebtType]:
-        """Liquida uno o varios repuestos pendientes a caseta/proveedor (Efectivo o QR) registrando el egreso en la sesión activa"""
-        user = require_auth(info)
-        assert_cash_session_open()
-        if not part_ids:
-            raise ValueError("Debe seleccionar al menos un repuesto pendiente para liquidar.")
-
-        norm_method = "QR" if (payment_method or "").upper() == "QR" else "EFECTIVO"
-        now = timezone.now()
-
-        with transaction.atomic():
-            parts = list(
-                RepairPartItem.objects.select_for_update()
-                .select_related('repair_order', 'repair_order__client', 'repair_order__device', 'supplier', 'paid_by')
-                .filter(id__in=part_ids, source_type=RepairPartItem.SourceType.EXTERNAL, is_paid=False)
-            )
-            if not parts:
-                raise ValueError("Los repuestos seleccionados ya fueron pagados o no existen.")
-            for p in parts:
-                p.is_paid = True
-                p.paid_at = now
-                p.paid_by = user
-                p.payment_method = norm_method
-                p.save(update_fields=['is_paid', 'paid_at', 'paid_by', 'payment_method'])
-
-        return [SupplierPartDebtType.from_model(p) for p in parts]
 
     @strawberry.mutation
     def create_photo_upload_session(self, info: strawberry.Info) -> PhotoUploadSessionType:
@@ -1075,6 +1079,27 @@ class WorkshopMutation:
         session.status = PhotoUploadSession.Status.LISTO_RECEPCION
         session.expires_at = timezone.now() + timedelta(minutes=60)
         session.save(update_fields=['status', 'expires_at'])
+        return PhotoUploadSessionType.from_model(session)
+
+    @strawberry.mutation
+    def rotate_photo_session_token(self, info: strawberry.Info, session_token: str) -> Optional[PhotoUploadSessionType]:
+        """Invalida el enlace QR del celular anterior generando un nuevo token, pero manteniendo intacto el ticket reservado y las fotos ya subidas."""
+        require_auth(info)
+        with transaction.atomic():
+            session = (
+                PhotoUploadSession.objects.select_for_update()
+                .prefetch_related('photos')
+                .filter(token=session_token)
+                .first()
+            )
+            if not session or session.status == PhotoUploadSession.Status.COMPLETO:
+                return None
+
+            now = timezone.now()
+            session.token = uuid.uuid4().hex
+            session.status = PhotoUploadSession.Status.PENDIENTE
+            session.expires_at = now + timedelta(minutes=60)
+            session.save(update_fields=['token', 'status', 'expires_at'])
         return PhotoUploadSessionType.from_model(session)
 
     @strawberry.mutation

@@ -47,6 +47,25 @@ export const CREATE_CLIENT = gql`
       address
       email
       isVip
+      notes
+      repairsCount
+      isRecurrent
+    }
+  }
+`;
+
+export const UPDATE_CLIENT = gql`
+  mutation UpdateClient($id: Int!, $input: ClientInput!) {
+    updateClient(id: $id, input: $input) {
+      id
+      fullName
+      phonePrimary
+      ci
+      phoneReference
+      address
+      email
+      isVip
+      notes
       repairsCount
       isRecurrent
     }
@@ -132,6 +151,7 @@ export const GET_REPAIR_ORDERS = gql`
       depositCash
       depositQr
       depositRefunded
+      depositRefundMethod
       depositDate
       finalPaymentCash
       finalPaymentQr
@@ -153,6 +173,10 @@ export const GET_REPAIR_ORDERS = gql`
       invoicePdfKey
       invoicePdfUrl
       invoiceGeneratedAt
+      receivedByName
+      diagnosedByName
+      repairedByName
+      deliveredByName
       parts {
         id
         name
@@ -212,6 +236,7 @@ export const GET_REPAIR_ORDER = gql`
       depositCash
       depositQr
       depositRefunded
+      depositRefundMethod
       depositDate
       finalPaymentCash
       finalPaymentQr
@@ -233,6 +258,10 @@ export const GET_REPAIR_ORDER = gql`
       invoicePdfKey
       invoicePdfUrl
       invoiceGeneratedAt
+      receivedByName
+      diagnosedByName
+      repairedByName
+      deliveredByName
       parts {
         id
         name
@@ -693,32 +722,6 @@ export const CREATE_CASH_CLOSE = gql`
   }
 `;
 
-export const GET_CASH_CLOSES = gql`
-  query GetCashCloses($limit: Int) {
-    cashCloses(limit: $limit) {
-      id
-      date
-      initialCash
-      salesCash
-      salesQr
-      repairsCash
-      repairsQr
-      expensesCash
-      manualExpensesCash
-      expensesQr
-      depositRefundsCash
-      depositRefundsQr
-      changeQrOut
-      expectedCash
-      actualCash
-      difference
-      expectedQrTotal
-      closedByName
-      createdAt
-    }
-  }
-`;
-
 export const GET_CURRENT_CASH_SESSION = gql`
   query GetCurrentCashSession {
     currentCashSession {
@@ -1036,6 +1039,27 @@ export const REOPEN_PHOTO_UPLOAD_SESSION = gql`
       status
       isExpired
       expiresAt
+    }
+  }
+`;
+
+export const ROTATE_PHOTO_SESSION_TOKEN = gql`
+  mutation RotatePhotoSessionToken($sessionToken: String!) {
+    rotatePhotoSessionToken(sessionToken: $sessionToken) {
+      token
+      reservedTicketNumber
+      status
+      isExpired
+      expiresAt
+      photos {
+        id
+        side
+        s3Key
+        publicUrl
+        createdAt
+        fileName
+        format
+      }
     }
   }
 `;

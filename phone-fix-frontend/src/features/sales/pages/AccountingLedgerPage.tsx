@@ -268,23 +268,31 @@ export const AccountingLedgerPage: React.FC = () => {
         'Repuestos Efectivo (Bs.)',
         'Repuestos QR (Bs.)',
         'Ganancia Limpia (Bs.)',
+        'Ganancia Efectivo (Bs.)',
+        'Ganancia QR (Bs.)',
         'Movimientos Registrados'
       ];
 
-      const rows = groupedTickets.map(t => [
-        `"${t.ticketCode}"`,
-        `"${new Date(t.latestTimestamp).toLocaleString('es-BO')}"`,
-        `"${t.isWorkshop ? 'Taller / Reparación' : 'Venta Mostrador'}"`,
-        `"${(t.clientAndDevice || '').replace(/"/g, '""')}"`,
-        t.totalIncome.toFixed(2),
-        t.incomeCash.toFixed(2),
-        t.incomeQr.toFixed(2),
-        t.totalExpense.toFixed(2),
-        t.expenseCash.toFixed(2),
-        t.expenseQr.toFixed(2),
-        t.netProfit.toFixed(2),
-        t.entriesCount
-      ].join(';'));
+      const rows = groupedTickets.map(t => {
+        const ticketNetCash = t.incomeCash - t.changeCashOut - t.expenseCash;
+        const ticketNetQr = t.incomeQr - t.changeQrOut - t.expenseQr;
+        return [
+          `"${t.ticketCode}"`,
+          `"${new Date(t.latestTimestamp).toLocaleString('es-BO')}"`,
+          `"${t.isWorkshop ? 'Taller / Reparación' : 'Venta Mostrador'}"`,
+          `"${(t.clientAndDevice || '').replace(/"/g, '""')}"`,
+          t.totalIncome.toFixed(2),
+          t.incomeCash.toFixed(2),
+          t.incomeQr.toFixed(2),
+          t.totalExpense.toFixed(2),
+          t.expenseCash.toFixed(2),
+          t.expenseQr.toFixed(2),
+          t.netProfit.toFixed(2),
+          ticketNetCash.toFixed(2),
+          ticketNetQr.toFixed(2),
+          t.entriesCount
+        ].join(';');
+      });
 
       csvContent += summaryHeader + '\n' + [headers.join(';'), ...rows].join('\n');
     } else {
@@ -679,12 +687,15 @@ export const AccountingLedgerPage: React.FC = () => {
           <p className="text-xl font-black text-cyan-300 font-mono">
             {formatMoney(summary.netProfit)}
           </p>
-          <div className="text-[10px] text-cyan-200/80">
-            {filteredEntries.length !== entries.length 
-              ? `${filteredEntries.length} de ${entries.length} movimientos` 
-              : `${summary.totalEntriesCount} movimientos auditados`}
+          <div className="text-[10px] text-slate-300 flex items-center justify-between font-mono">
+            <span className="text-emerald-400">💵 Ef: {summary.netCash.toFixed(0)}</span>
+            <span className="text-blue-400">📱 QR: {summary.netQr.toFixed(0)}</span>
           </div>
-          <p className="text-[10px] text-cyan-400/60 font-medium">Rendimiento neto del negocio</p>
+          <p className="text-[10px] text-cyan-400/70 font-medium">
+            {filteredEntries.length !== entries.length 
+              ? `${filteredEntries.length} de ${entries.length} mov.` 
+              : `${summary.totalEntriesCount} mov. auditados`}
+          </p>
         </div>
 
       </div>
@@ -813,7 +824,7 @@ export const AccountingLedgerPage: React.FC = () => {
 
                         {/* Ganancia Limpia de este Ticket */}
                         <td className="py-3.5 px-3.5 text-right font-mono font-black whitespace-nowrap">
-                          <span className={`px-2.5 py-1 rounded-lg text-xs ${
+                          <span className={`px-2.5 py-1 rounded-lg text-xs inline-block ${
                             group.netProfit > 0 
                               ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' 
                               : group.netProfit === 0 
@@ -822,6 +833,9 @@ export const AccountingLedgerPage: React.FC = () => {
                           }`}>
                             {group.netProfit > 0 ? `+${formatMoney(group.netProfit)}` : formatMoney(group.netProfit)}
                           </span>
+                          <div className="text-[10px] text-slate-400 font-normal mt-0.5">
+                            Ef: {(group.incomeCash - group.changeCashOut - group.expenseCash).toFixed(0)} • QR: {(group.incomeQr - group.changeQrOut - group.expenseQr).toFixed(0)}
+                          </div>
                         </td>
 
                         {/* Contador de Movimientos y Botón Ver */}

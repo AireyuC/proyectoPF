@@ -537,6 +537,33 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
               </div>
             </div>
 
+            {/* Tira de Trazabilidad de Personal por Etapa */}
+            {(order.receivedByName || order.diagnosedByName || order.repairedByName || order.deliveredByName) && (
+              <div className="flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0D121F] border border-[#1E293B] text-[11px]">
+                <span className="text-[#64748B] font-bold uppercase tracking-wider text-[10px]">Trazabilidad:</span>
+                {order.receivedByName && (
+                  <span className="px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-200 border border-slate-700/80">
+                    Recibió: <strong className="text-cyan-300">@{order.receivedByName}</strong>
+                  </span>
+                )}
+                {order.diagnosedByName && (
+                  <span className="px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-200 border border-slate-700/80">
+                    Diagnosticó: <strong className="text-amber-300">@{order.diagnosedByName}</strong>
+                  </span>
+                )}
+                {order.repairedByName && (
+                  <span className="px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-200 border border-slate-700/80">
+                    Reparó: <strong className="text-blue-300">@{order.repairedByName}</strong>
+                  </span>
+                )}
+                {order.deliveredByName && (
+                  <span className="px-2 py-0.5 rounded-md bg-slate-800/90 text-slate-200 border border-slate-700/80">
+                    Entregó / Cobró: <strong className="text-emerald-300">@{order.deliveredByName}</strong>
+                  </span>
+                )}
+              </div>
+            )}
+
             {/* PESTAÑAS DE NAVEGACIÓN CONTEXTUALES (FILTRADAS SEGÚN FASE) */}
             <div className="flex border-b border-[#1E293B] gap-6 text-xs font-bold">
               {/* TAB 1: FICHA DE DIAGNÓSTICO */}
@@ -1366,14 +1393,38 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 items-center">
                   <div className="flex items-center gap-2">
                     <span className="text-xs text-slate-400">Presupuesto Aprobado:</span>
                     <span className="text-sm font-bold text-cyan-400 font-mono">{formatMoney(order.estimatedTotal)}</span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-400">Promesa de Entrega:</span>
-                    <span className="text-xs font-bold text-white font-mono">{order.deliveryPromiseDate || 'No fijada'}</span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs text-slate-400 flex items-center gap-1">
+                      <Calendar size={12} className="text-[#00E5FF]" />
+                      Promesa de Entrega:
+                    </span>
+                    {!isOrderClosed ? (
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="date"
+                          value={deliveryPromiseDate}
+                          onChange={(e) => setDeliveryPromiseDate(e.target.value)}
+                          className="px-2.5 py-1 bg-[#0D121F] border border-[#1E293B] focus:border-[#00E5FF] rounded-lg text-white font-bold text-xs outline-none"
+                        />
+                        {deliveryPromiseDate !== (order.deliveryPromiseDate || '') && (
+                          <button
+                            type="button"
+                            disabled={updatingQuote}
+                            onClick={handleSaveNotes}
+                            className="px-2.5 py-1 rounded-lg bg-[#00E5FF] text-black font-extrabold text-[11px] hover:brightness-110 transition cursor-pointer disabled:opacity-50"
+                          >
+                            {updatingQuote ? '...' : 'Guardar'}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-xs font-bold text-white font-mono">{order.deliveryPromiseDate || 'No fijada'}</span>
+                    )}
                   </div>
                 </div>
 
@@ -1944,12 +1995,59 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
               </div>
               </div>
             ) : (
-              <div className="p-8 rounded-2xl bg-[#0D121F] border border-slate-800 text-center space-y-2">
-                <CheckCircle size={36} className="text-emerald-400 mx-auto" />
-                <h4 className="font-extrabold text-white text-base">Equipo Entregado y Liquidado</h4>
-                <p className="text-xs text-slate-400 max-w-md mx-auto">
-                  Este equipo ya concluyó su ciclo de taller. Si necesitas una copia del comprobante o historial de garantía, utiliza el botón de impresión superior.
-                </p>
+              <div className="p-6 rounded-2xl bg-[#0D121F] border border-slate-800 space-y-4">
+                <div className="text-center space-y-1.5">
+                  <CheckCircle size={34} className="text-emerald-400 mx-auto" />
+                  <h4 className="font-extrabold text-white text-base">
+                    {order.isAbandoned ? 'Equipo Absorvido por Abandono' : 'Equipo Entregado y Liquidado'}
+                  </h4>
+                  <p className="text-xs text-slate-400 max-w-md mx-auto">
+                    Este equipo ya concluyó su ciclo de taller. Si necesitas una copia del comprobante o historial de garantía, utiliza el botón superior.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-800/80 text-xs">
+                  <div className="p-3 rounded-xl bg-[#131926] border border-slate-800">
+                    <span className="text-[10px] text-slate-400 uppercase font-bold block">Fecha / Hora de Cierre</span>
+                    <span className="font-mono font-bold text-white mt-0.5 block">
+                      {order.deliveredAt
+                        ? new Date(order.deliveredAt).toLocaleString('es-BO', { dateStyle: 'medium', timeStyle: 'short' })
+                        : order.abandonedAt
+                        ? new Date(order.abandonedAt).toLocaleString('es-BO', { dateStyle: 'medium', timeStyle: 'short' })
+                        : 'No registrada'}
+                    </span>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[#131926] border border-slate-800">
+                    <span className="text-[10px] text-slate-400 uppercase font-bold block">Responsable de Cierre</span>
+                    <span className="font-bold text-emerald-300 mt-0.5 block">
+                      {order.deliveredByName ? `@${order.deliveredByName}` : 'No registrado'}
+                    </span>
+                  </div>
+
+                  <div className="p-3 rounded-xl bg-[#131926] border border-slate-800">
+                    <span className="text-[10px] text-slate-400 uppercase font-bold block">
+                      {Number(order.depositRefunded || 0) > 0
+                        ? 'Seña Devuelta'
+                        : order.isAbandoned
+                        ? 'Precio Activo Abandono'
+                        : 'Garantía Vigente'}
+                    </span>
+                    {Number(order.depositRefunded || 0) > 0 ? (
+                      <span className="font-mono font-bold text-rose-400 mt-0.5 block">
+                        {formatMoney(order.depositRefunded)} ({order.depositRefundMethod === 'QR' ? 'QR / Banco' : 'Efectivo'})
+                      </span>
+                    ) : order.isAbandoned ? (
+                      <span className="font-mono font-bold text-purple-300 mt-0.5 block">
+                        {order.abandonmentSalePrice != null ? formatMoney(order.abandonmentSalePrice) : 'Sin precio asignado'}
+                      </span>
+                    ) : (
+                      <span className="font-bold text-cyan-300 mt-0.5 block">
+                        {order.warrantyDisplay || 'Estándar'} {order.warrantyExpiresAt ? `(hasta ${order.warrantyExpiresAt})` : ''}
+                      </span>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </div>

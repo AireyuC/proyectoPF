@@ -130,6 +130,40 @@ class RepairOrder(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Ingreso")
     delivered_at = models.DateTimeField(blank=True, null=True, verbose_name="Fecha y Hora Real de Retiro / Entrega")
 
+    # --- Trazabilidad de Usuarios por Etapa ---
+    received_by = models.ForeignKey(
+        'staff.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='orders_received',
+        verbose_name="Recibido por"
+    )
+    diagnosed_by = models.ForeignKey(
+        'staff.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='orders_diagnosed',
+        verbose_name="Diagnosticado por"
+    )
+    repaired_by = models.ForeignKey(
+        'staff.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='orders_repaired',
+        verbose_name="Reparado por"
+    )
+    delivered_by = models.ForeignKey(
+        'staff.User',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='orders_delivered',
+        verbose_name="Entregado / Cobrado por"
+    )
+
     class Meta:
         verbose_name = "Orden de Servicio / Reparación"
         verbose_name_plural = "Órdenes de Reparación"

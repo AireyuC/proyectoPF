@@ -487,7 +487,7 @@ class SalesQuery:
             Q(deposit_date__isnull=True, created_at__gte=start_dt, created_at__lte=end_dt)
         ).filter(
             Q(deposit_cash__gt=0) | Q(deposit_qr__gt=0)
-        ).select_related('client', 'device')
+        ).select_related('client', 'device', 'received_by')
 
         for r in deposits_qs:
             ts = r.deposit_date if r.deposit_date else r.created_at
@@ -504,7 +504,7 @@ class SalesQuery:
                 cash_out=0.0,
                 qr_out=0.0,
                 net_amount=c_in + q_in,
-                user_or_tech="Recepción",
+                user_or_tech=r.received_by.username if getattr(r, 'received_by', None) else "Recepción",
                 notes=r.issue_description
             ))
 
@@ -514,7 +514,7 @@ class SalesQuery:
             delivered_at__lte=end_dt
         ).filter(
             Q(final_payment_cash__gt=0) | Q(final_payment_qr__gt=0) | Q(change_amount__gt=0)
-        ).select_related('client', 'device')
+        ).select_related('client', 'device', 'delivered_by')
 
         for r in deliveries_qs:
             raw_c_in = float(r.final_payment_cash)
@@ -522,6 +522,7 @@ class SalesQuery:
             chg = float(getattr(r, 'change_amount', 0) or 0)
             chg_method = getattr(r, 'change_method', 'EFECTIVO') or 'EFECTIVO'
             base_note = r.technician_notes or "Entrega final de equipo reparado"
+            delivery_actor = r.delivered_by.username if getattr(r, 'delivered_by', None) else "Taller / Entrega"
 
             if chg > 0 and chg_method == 'EFECTIVO' and raw_c_in >= chg:
                 # Cambio entregado desde la misma gaveta sobre billete en efectivo: registrar ingreso neto en caja
@@ -538,7 +539,7 @@ class SalesQuery:
                         cash_out=0.0,
                         qr_out=0.0,
                         net_amount=net_c_in + raw_q_in,
-                        user_or_tech="Taller / Entrega",
+                        user_or_tech=delivery_actor,
                         notes=f"Recibido Ef: Bs. {raw_c_in:.2f} | Cambio Ef: Bs. {chg:.2f} — {base_note}"
                     ))
             else:
@@ -555,7 +556,7 @@ class SalesQuery:
                         cash_out=0.0,
                         qr_out=0.0,
                         net_amount=raw_c_in + raw_q_in,
-                        user_or_tech="Taller / Entrega",
+                        user_or_tech=delivery_actor,
                         notes=f"{base_note}{chg_label}"
                     ))
                 if chg > 0:
@@ -571,7 +572,7 @@ class SalesQuery:
                         cash_out=0.0 if is_chg_qr else chg,
                         qr_out=chg if is_chg_qr else 0.0,
                         net_amount=-chg,
-                        user_or_tech="Caja / Entrega",
+                        user_or_tech=delivery_actor,
                         notes=f"Vuelto devuelto vía {'QR / Banco' if is_chg_qr else 'Efectivo'} sobre pago recibido de Bs. {(raw_c_in + raw_q_in):.2f}"
                     ))
 
@@ -612,7 +613,7 @@ class SalesQuery:
             delivered_at__gte=start_dt,
             delivered_at__lte=end_dt,
             deposit_refunded__gt=0
-        ).select_related('client', 'device')
+        ).select_related('client', 'device', 'delivered_by')
 
         for r in refunds_qs:
             c_out = float(r.deposit_refunded)
@@ -630,7 +631,7 @@ class SalesQuery:
                 cash_out=cash_out_val,
                 qr_out=qr_out_val,
                 net_amount=-c_out,
-                user_or_tech="Caja / Recepción",
+                user_or_tech=r.delivered_by.username if getattr(r, 'delivered_by', None) else "Caja / Recepción",
                 notes=f"Devolución vía {'QR / Banco' if is_qr else 'Efectivo'}: {r.tech_observations or 'Devolución de seña'}"
             ))
 

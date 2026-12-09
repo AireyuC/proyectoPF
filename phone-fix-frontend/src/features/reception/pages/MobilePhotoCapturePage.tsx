@@ -85,6 +85,7 @@ export const MobilePhotoCapturePage: React.FC = () => {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [isSessionFinished, setIsSessionFinished] = useState<boolean>(false);
+  const [isSessionRevoked, setIsSessionRevoked] = useState<boolean>(false);
   const [isTabVisible, setIsTabVisible] = useState<boolean>(() => {
     return typeof document === 'undefined' ? true : document.visibilityState === 'visible';
   });
@@ -100,13 +101,20 @@ export const MobilePhotoCapturePage: React.FC = () => {
 
   const { data, loading, error, refetch } = useQuery(GET_PHOTO_UPLOAD_SESSION, {
     variables: { token: token || '' },
-    skip: !token || isSessionFinished,
-    pollInterval: (token && isTabVisible && !isSessionFinished) ? 5000 : 0,
+    skip: !token || isSessionFinished || isSessionRevoked,
+    pollInterval: (token && isTabVisible && !isSessionFinished && !isSessionRevoked) ? 5000 : 0,
     fetchPolicy: 'cache-and-network',
   });
 
   const [uploadSessionPhoto] = useMutation(UPLOAD_SESSION_PHOTO);
   const [finishSessionMutation, { loading: finishingSession }] = useMutation(FINISH_PHOTO_UPLOAD_SESSION);
+
+  // Detectar revocación explícita desde la PC: el servidor respondió sin error de red pero photoUploadSession es null
+  useEffect(() => {
+    if (!loading && !error && data && (data as any).photoUploadSession === null) {
+      setIsSessionRevoked(true);
+    }
+  }, [loading, error, data]);
 
   // Conservar última sesión válida en memoria para soportar micro-desconexiones de Wi-Fi/4G sin desmontar la cámara
   const lastValidSessionRef = useRef<any | null>(null);
@@ -145,7 +153,12 @@ export const MobilePhotoCapturePage: React.FC = () => {
             imageBase64: compressedBase64,
           },
         });
-      } catch (firstErr) {
+      } catch (firstErr: any) {
+        const msg = (firstErr?.message || '').toLowerCase();
+        if (msg.includes('no válida') || msg.includes('no encontrada') || msg.includes('completada') || msg.includes('expirado')) {
+          setIsSessionRevoked(true);
+          return;
+        }
         // Reintento automático único ante micro-corte transitorio de red móvil
         await new Promise(r => setTimeout(r, 900));
         await uploadSessionPhoto({
@@ -201,9 +214,31 @@ export const MobilePhotoCapturePage: React.FC = () => {
         window.close();
       } catch {}
     } catch (err: any) {
+      const msg = (err?.message || '').toLowerCase();
+      if (msg.includes('no válida') || msg.includes('no encontrada') || msg.includes('completada') || msg.includes('expirado')) {
+        setIsSessionRevoked(true);
+        return;
+      }
       setUploadError('No se pudo confirmar el envío por una falla temporal de señal. Toca "Listo, Enviar Fotos" nuevamente.');
     }
   };
+
+  if (isSessionRevoked) {
+    return (
+      <div className="min-h-screen bg-[#080B11] text-gray-100 flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <div className="w-20 h-20 rounded-full bg-amber-500/15 border-2 border-amber-500/40 text-amber-400 flex items-center justify-center mx-auto shadow-2xl shadow-amber-500/15">
+          <AlertTriangle size={40} />
+        </div>
+        <h2 className="text-2xl font-black text-white">Vínculo Cerrado desde la PC</h2>
+        <p className="text-sm text-gray-300 max-w-xs leading-relaxed">
+          La recepción cerró o rotó la vinculación QR para dar paso a otro dispositivo. Las fotos que alcanzaste a subir ya quedaron guardadas en el ticket.
+        </p>
+        <p className="text-xs text-amber-400 font-semibold pt-2">
+          Ya puedes cerrar esta pestaña del navegador.
+        </p>
+      </div>
+    );
+  }
 
   if (isSessionFinished) {
     return (

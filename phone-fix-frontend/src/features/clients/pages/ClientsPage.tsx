@@ -7,15 +7,17 @@ import {
   MessageCircle, 
   User, 
   RefreshCw,
-  Phone
+  Phone,
+  Edit3
 } from 'lucide-react';
-import { GET_CLIENTS, CREATE_CLIENT } from '../../../api/graphql';
+import { GET_CLIENTS, CREATE_CLIENT, UPDATE_CLIENT } from '../../../api/graphql';
 import { createWhatsAppLink } from '../../../utils/format';
 import { Modal } from '../../../components/common/Modal';
 
 export const ClientsPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingClientId, setEditingClientId] = useState<number | null>(null);
   const [fullName, setFullName] = useState('');
   const [phonePrimary, setPhonePrimary] = useState('');
   const [ci, setCi] = useState('');
@@ -25,6 +27,36 @@ export const ClientsPage: React.FC = () => {
   const [notes, setNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
+  const resetForm = () => {
+    setEditingClientId(null);
+    setFullName('');
+    setPhonePrimary('');
+    setCi('');
+    setPhoneReference('');
+    setAddress('');
+    setIsVip(false);
+    setNotes('');
+    setErrorMsg('');
+  };
+
+  const openCreateModal = () => {
+    resetForm();
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (c: any) => {
+    setEditingClientId(Number(c.id));
+    setFullName(c.fullName || '');
+    setPhonePrimary(c.phonePrimary || '');
+    setCi(c.ci || '');
+    setPhoneReference(c.phoneReference || '');
+    setAddress(c.address || '');
+    setIsVip(Boolean(c.isVip));
+    setNotes(c.notes || '');
+    setErrorMsg('');
+    setIsModalOpen(true);
+  };
+
   const { data, loading, refetch } = useQuery<any>(GET_CLIENTS, {
     variables: { search: searchTerm.trim() || null },
     fetchPolicy: 'network-only'
@@ -33,14 +65,7 @@ export const ClientsPage: React.FC = () => {
   const [createClientMutation, { loading: creating }] = useMutation<any>(CREATE_CLIENT, {
     onCompleted: () => {
       setIsModalOpen(false);
-      setFullName('');
-      setPhonePrimary('');
-      setCi('');
-      setPhoneReference('');
-      setAddress('');
-      setIsVip(false);
-      setNotes('');
-      setErrorMsg('');
+      resetForm();
       refetch();
     },
     onError: (err: any) => {
@@ -48,9 +73,21 @@ export const ClientsPage: React.FC = () => {
     }
   });
 
+  const [updateClientMutation, { loading: updating }] = useMutation<any>(UPDATE_CLIENT, {
+    onCompleted: () => {
+      setIsModalOpen(false);
+      resetForm();
+      refetch();
+    },
+    onError: (err: any) => {
+      setErrorMsg(err.message || 'Error al actualizar cliente.');
+    }
+  });
+
+  const saving = creating || updating;
   const clients = data?.clients || [];
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
     if (!fullName.trim() || !phonePrimary.trim()) {
@@ -58,19 +95,21 @@ export const ClientsPage: React.FC = () => {
       return;
     }
 
-    createClientMutation({
-      variables: {
-        input: {
-          fullName: fullName.trim(),
-          phonePrimary: phonePrimary.trim(),
-          ci: ci.trim() || null,
-          phoneReference: phoneReference.trim() || null,
-          address: address.trim() || null,
-          isVip,
-          notes: notes.trim() || null
-        }
-      }
-    });
+    const input = {
+      fullName: fullName.trim(),
+      phonePrimary: phonePrimary.trim(),
+      ci: ci.trim() || null,
+      phoneReference: phoneReference.trim() || null,
+      address: address.trim() || null,
+      isVip,
+      notes: notes.trim() || null
+    };
+
+    if (editingClientId !== null) {
+      updateClientMutation({ variables: { id: editingClientId, input } });
+    } else {
+      createClientMutation({ variables: { input } });
+    }
   };
 
   return (
@@ -88,7 +127,7 @@ export const ClientsPage: React.FC = () => {
         </div>
 
         <button
-          onClick={() => setIsModalOpen(true)}
+          onClick={openCreateModal}
           className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] font-extrabold rounded-xl text-xs transition-all cursor-pointer shadow-lg shadow-[#00E5FF]/20"
         >
           <UserPlus size={16} />
@@ -156,6 +195,14 @@ export const ClientsPage: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => openEditModal(c)}
+                  className="p-2 rounded-xl bg-[#131926] text-[#94A3B8] hover:text-[#00E5FF] border border-[#1E293B] hover:border-[#00E5FF]/40 transition-colors cursor-pointer"
+                  title="Editar datos y notas del cliente"
+                >
+                  <Edit3 size={15} />
+                </button>
                 <a
                   href={createWhatsAppLink(c.phonePrimary, `Hola ${c.fullName}, te saludamos de PhoneFix.`)}
                   target="_blank"
@@ -190,6 +237,12 @@ export const ClientsPage: React.FC = () => {
               </span>
             </div>
 
+            {c.notes && (
+              <p className="text-[11px] text-amber-200/85 bg-amber-500/5 border border-amber-500/20 rounded-xl px-2.5 py-1.5 line-clamp-2" title={c.notes}>
+                📝 {c.notes}
+              </p>
+            )}
+
             <div className="pt-2 border-t border-[#1E293B] flex items-center justify-between text-xs text-[#94A3B8]">
               <span className="flex items-center gap-1 font-mono">
                 <Phone size={12} className="text-[#00E5FF]" /> {c.phonePrimary}
@@ -202,9 +255,14 @@ export const ClientsPage: React.FC = () => {
         ))}
       </div>
 
-      {/* Modal Crear Cliente */}
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Nuevo Cliente" maxWidth="max-w-md">
-        <form onSubmit={handleCreate} className="space-y-4 text-xs">
+      {/* Modal Crear / Editar Cliente */}
+      <Modal
+        isOpen={isModalOpen}
+        onClose={() => { setIsModalOpen(false); resetForm(); }}
+        title={editingClientId !== null ? 'Editar Cliente' : 'Nuevo Cliente'}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleSave} className="space-y-4 text-xs">
           {errorMsg && (
             <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400">
               {errorMsg}
@@ -269,6 +327,17 @@ export const ClientsPage: React.FC = () => {
             />
           </div>
 
+          <div>
+            <label className="block text-[#94A3B8] font-semibold mb-1">Notas / Observaciones (Opcional)</label>
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={e => setNotes(e.target.value)}
+              placeholder="Ej. Cliente frecuente, prefiere aviso por WhatsApp, descuento acordado..."
+              className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF] resize-none"
+            />
+          </div>
+
           <label className="flex items-center gap-2 p-3 bg-[#131926] border border-[#1E293B] rounded-xl cursor-pointer">
             <input
               type="checkbox"
@@ -281,10 +350,10 @@ export const ClientsPage: React.FC = () => {
 
           <button
             type="submit"
-            disabled={creating}
-            className="w-full py-3 bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] font-extrabold rounded-xl transition-all cursor-pointer shadow-lg shadow-[#00E5FF]/20"
+            disabled={saving}
+            className="w-full py-3 bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] font-extrabold rounded-xl transition-all cursor-pointer shadow-lg shadow-[#00E5FF]/20 disabled:opacity-50"
           >
-            {creating ? 'Guardando...' : 'Guardar Cliente'}
+            {saving ? 'Guardando...' : editingClientId !== null ? 'Actualizar Cliente' : 'Guardar Cliente'}
           </button>
         </form>
       </Modal>

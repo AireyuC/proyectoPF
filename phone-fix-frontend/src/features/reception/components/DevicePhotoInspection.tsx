@@ -26,6 +26,7 @@ import {
   GET_PHOTO_UPLOAD_SESSION,
   CREATE_PHOTO_UPLOAD_SESSION,
   REOPEN_PHOTO_UPLOAD_SESSION,
+  ROTATE_PHOTO_SESSION_TOKEN,
   UPLOAD_SESSION_PHOTO,
   UPLOAD_DEVICE_PHOTO
 } from '../../../api/graphql';
@@ -168,6 +169,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
   // GraphQL
   const [createSessionMutation, { loading: creatingSession }] = useMutation<any>(CREATE_PHOTO_UPLOAD_SESSION);
   const [reopenSessionMutation, { loading: reopeningSession }] = useMutation<any>(REOPEN_PHOTO_UPLOAD_SESSION);
+  const [rotateSessionMutation, { loading: rotatingSession }] = useMutation<any>(ROTATE_PHOTO_SESSION_TOKEN);
   const [uploadSessionPhoto] = useMutation<any>(UPLOAD_SESSION_PHOTO);
   const [uploadDevicePhoto] = useMutation<any>(UPLOAD_DEVICE_PHOTO);
 
@@ -284,11 +286,38 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
     }
   };
 
-  // Escape de emergencia solo si el teléfono externo quedó sin batería o perdió conexión
-  const handleEmergencyCancelQrWait = () => {
-    if (window.confirm('¿El celular externo tuvo un inconveniente y deseas cerrar la espera del código QR? Las fotos que ya se hayan subido se conservarán en las tarjetas.')) {
-      setIsQrModalOpen(false);
+  // Revocar sesión del celular anterior manteniendo el ticket reservado y las fotos ya subidas
+  const handleRotateQrForNewDevice = async () => {
+    if (!sessionToken) return;
+    try {
+      const res = await rotateSessionMutation({ variables: { sessionToken } });
+      const rotated = res.data?.rotatePhotoSessionToken;
+      if (rotated?.token && onSessionTokenChange) {
+        onSessionTokenChange(rotated.token);
+      }
+    } catch (err) {
+      console.error('Error al rotar token QR:', err);
+      alert('No se pudo generar un nuevo vínculo QR. Verifica tu conexión.');
     }
+  };
+
+  // Cerrar vinculación QR desde la PC: invalida el enlace del celular anterior inmediatamente y conserva fotos + ticket
+  const handleEmergencyCancelQrWait = async () => {
+    if (!window.confirm('¿Cerrar la vinculación con el celular externo? El enlace anterior quedará bloqueado para dar paso a otro dispositivo, manteniendo tu ticket y las fotos ya subidas.')) {
+      return;
+    }
+    if (sessionToken) {
+      try {
+        const res = await rotateSessionMutation({ variables: { sessionToken } });
+        const rotated = res.data?.rotatePhotoSessionToken;
+        if (rotated?.token && onSessionTokenChange) {
+          onSessionTokenChange(rotated.token);
+        }
+      } catch (err) {
+        console.error('Error al revocar vínculo QR al cerrar:', err);
+      }
+    }
+    setIsQrModalOpen(false);
   };
 
   // Abrir Cámara Web de la PC
@@ -1152,18 +1181,30 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
               </button>
             </div>
 
-            <div className="mt-4 pt-3 border-t border-[#1E293B] flex items-center justify-between gap-2 text-[11px]">
+            <div className="mt-4 pt-3 border-t border-[#1E293B] flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span className="text-amber-300/90 font-medium">
                 Se cerrará solo al pulsar "Listo" en el celular
               </span>
-              <button
-                type="button"
-                onClick={handleEmergencyCancelQrWait}
-                className="text-gray-400 hover:text-red-400 underline font-semibold transition cursor-pointer shrink-0"
-                title="Usar únicamente si el celular externo tuvo un fallo o se apagó"
-              >
-                Cancelar vínculo QR
-              </button>
+              <div className="flex items-center gap-3 shrink-0">
+                <button
+                  type="button"
+                  disabled={rotatingSession}
+                  onClick={handleRotateQrForNewDevice}
+                  className="text-cyan-400 hover:text-cyan-300 underline font-semibold transition cursor-pointer disabled:opacity-50"
+                  title="Invalida el celular anterior y genera un QR nuevo para otro dispositivo sin perder ticket ni fotos"
+                >
+                  {rotatingSession ? 'Rotando...' : 'Cambiar celular'}
+                </button>
+                <button
+                  type="button"
+                  disabled={rotatingSession}
+                  onClick={handleEmergencyCancelQrWait}
+                  className="text-gray-400 hover:text-red-400 underline font-semibold transition cursor-pointer disabled:opacity-50"
+                  title="Cierra la espera e invalida el vínculo del celular anterior conservando las fotos subidas"
+                >
+                  Cerrar vínculo QR
+                </button>
+              </div>
             </div>
           </div>
         </div>

@@ -49,6 +49,7 @@ export const CashClosePage: React.FC = () => {
   const [openSuccess, setOpenSuccess] = useState<any | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
   const [helpMetricKey, setHelpMetricKey] = useState<MetricKey | null>(null);
+  const [selectedHistorySession, setSelectedHistorySession] = useState<any | null>(null);
 
   // Estado Movimientos de Caja Chica (Gasto del Día y Traspaso QR <-> Efectivo)
   const [movementModalMode, setMovementModalMode] = useState<'GASTO' | 'TRASPASO' | null>(null);
@@ -426,7 +427,12 @@ export const CashClosePage: React.FC = () => {
 
             <div className="space-y-3 overflow-y-auto max-h-[480px] pr-1 text-xs">
               {historyData?.cashSessions?.map((s: any) => (
-                <div key={s.id} className="p-3.5 bg-[#131926] border border-[#1E293B] rounded-xl space-y-1.5">
+                <div
+                  key={s.id}
+                  onClick={() => setSelectedHistorySession(s)}
+                  className="p-3.5 bg-[#131926] border border-[#1E293B] hover:border-[#00E5FF]/50 rounded-xl space-y-1.5 cursor-pointer transition"
+                  title="Haz clic para ver el desglose completo de esta sesión"
+                >
                   <div className="flex justify-between items-center">
                     <span className="font-bold text-white">Sesión #{s.id}</span>
                     <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
@@ -448,7 +454,7 @@ export const CashClosePage: React.FC = () => {
                       </span>
                     )}
                   </div>
-                  <p className="text-[10px] text-[#64748B]">Por: {s.openedByName}</p>
+                  <p className="text-[10px] text-[#64748B]">Por: {s.openedByName} • <span className="text-cyan-400/80">Ver detalle →</span></p>
                 </div>
               ))}
               {(!historyData?.cashSessions || historyData.cashSessions.length === 0) && (
@@ -541,19 +547,18 @@ export const CashClosePage: React.FC = () => {
               <p className="text-2xl font-extrabold text-white">
                 {formatMoney(netWorkshopCollected)}
               </p>
-              <p className="text-[11px] text-[#64748B]">
-                {(summary?.todayChangeQr || 0) > 0
-                  ? `Ef caja +${formatMoney(summary?.todayRepairsCash || 0)} • Cambio QR -${formatMoney(summary?.todayChangeQr || 0)}`
-                  : 'Señas + Entregas netas de la sesión'}
-              </p>
+              <div className="text-[11px] text-[#94A3B8] flex items-center justify-between font-mono">
+                <span className="text-emerald-400">💵 Ef: {formatMoney(summary?.todayRepairsCash || 0)}</span>
+                <span className="text-[#00E5FF]">📱 QR: {formatMoney((summary?.todayRepairsQr || 0) - (summary?.todayChangeQr || 0))}</span>
+              </div>
             </div>
 
-            {/* Egresos Repuestos Caseta */}
+            {/* Egresos Repuestos Caseta y Gastos */}
             <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl p-5 space-y-2">
               <div className="flex items-center justify-between text-xs text-[#94A3B8]">
                 <div>
-                  <span className="font-bold uppercase tracking-wider text-[10px] text-white">Gastos en Repuestos</span>
-                  <p className="text-[10px] text-[#64748B]">Compras en casetas</p>
+                  <span className="font-bold uppercase tracking-wider text-[10px] text-white">Gastos / Salidas</span>
+                  <p className="text-[10px] text-[#64748B]">Casetas y caja chica</p>
                 </div>
                 <div className="p-1.5 rounded-lg bg-red-500/15 text-red-400">
                   <ArrowDownLeft size={16} />
@@ -562,9 +567,14 @@ export const CashClosePage: React.FC = () => {
               <p className="text-2xl font-extrabold text-red-400">
                 {formatMoney(totalSessionOutflows)}
               </p>
-              <p className="text-[11px] text-[#64748B]">
-                Caseta: {formatMoney((summary?.todayExpensesCash || 0) + (summary?.todayExpensesQr || 0))} • Gastos día: {formatMoney(totalDayExpenses + manualExtraExpenses + manualExtraExpensesQr)}
-              </p>
+              <div className="text-[11px] text-[#94A3B8] flex items-center justify-between font-mono">
+                <span className="text-rose-400">
+                  💵 Ef: {formatMoney((summary?.todayExpensesCash || 0) + (summary?.todayCashMovementsExpensesCash || 0) + manualExtraExpenses)}
+                </span>
+                <span className="text-purple-400">
+                  📱 QR: {formatMoney((summary?.todayExpensesQr || 0) + (summary?.todayCashMovementsExpensesQr || 0) + manualExtraExpensesQr)}
+                </span>
+              </div>
             </div>
 
           </div>
@@ -890,7 +900,12 @@ export const CashClosePage: React.FC = () => {
 
               <div className="space-y-3 overflow-y-auto max-h-[380px] pr-1 text-xs">
                 {historyData?.cashSessions?.map((s: any) => (
-                  <div key={s.id} className="p-3 bg-[#131926] border border-[#1E293B] rounded-xl space-y-1.5">
+                  <div
+                    key={s.id}
+                    onClick={() => setSelectedHistorySession(s)}
+                    className="p-3 bg-[#131926] border border-[#1E293B] hover:border-[#00E5FF]/50 rounded-xl space-y-1.5 cursor-pointer transition"
+                    title="Haz clic para ver el desglose completo de esta sesión"
+                  >
                     <div className="flex justify-between items-center">
                       <span className="font-bold text-white">Sesión #{s.id}</span>
                       <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
@@ -911,7 +926,7 @@ export const CashClosePage: React.FC = () => {
                         <span>Dif QR: <strong className={(s.differenceQr || 0) >= 0 ? 'text-[#00E5FF]' : 'text-red-400'}>{formatMoney(s.differenceQr || 0)}</strong></span>
                       </div>
                     )}
-                    <p className="text-[10px] text-[#64748B]">Por: {s.openedByName}</p>
+                    <p className="text-[10px] text-[#64748B]">Por: {s.openedByName} • <span className="text-cyan-400/80">Ver detalle →</span></p>
                   </div>
                 ))}
               </div>
@@ -1127,6 +1142,125 @@ export const CashClosePage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Detalle de Sesión Histórica */}
+      {selectedHistorySession && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#0D121F] border border-[#1E293B] rounded-3xl w-full max-w-2xl p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-[#1E293B]">
+              <div>
+                <h3 className="text-base font-extrabold text-white flex items-center gap-2">
+                  <History size={18} className="text-[#00E5FF]" />
+                  <span>Detalle de Sesión #{selectedHistorySession.id}</span>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                    selectedHistorySession.status === 'ABIERTA'
+                      ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                      : 'bg-slate-800 text-slate-300 border border-slate-700'
+                  }`}>
+                    {selectedHistorySession.status}
+                  </span>
+                </h3>
+                <p className="text-[11px] text-[#94A3B8] mt-0.5">
+                  Abierta por <strong className="text-white">{selectedHistorySession.openedByName}</strong> el{' '}
+                  {new Date(selectedHistorySession.openedAt).toLocaleString('es-BO', { dateStyle: 'medium', timeStyle: 'short' })}
+                  {selectedHistorySession.closedAt && (
+                    <>
+                      {' '}• Cerrada por <strong className="text-white">{selectedHistorySession.closedByName || 'Sistema'}</strong> el{' '}
+                      {new Date(selectedHistorySession.closedAt).toLocaleString('es-BO', { dateStyle: 'medium', timeStyle: 'short' })}
+                    </>
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedHistorySession(null)}
+                className="p-2 rounded-xl bg-[#131926] text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              {/* Columna Efectivo */}
+              <div className="p-4 rounded-2xl bg-[#131926] border border-emerald-500/25 space-y-2">
+                <h4 className="font-extrabold text-emerald-400 uppercase tracking-wider text-[11px]">💵 Canal Efectivo (Gaveta)</h4>
+                <div className="space-y-1.5 font-mono text-[11px]">
+                  <div className="flex justify-between"><span className="text-slate-400">Fondo Inicial:</span><span className="text-white">{formatMoney(selectedHistorySession.initialCash)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">+ Ventas Mostrador:</span><span className="text-emerald-300">{formatMoney(selectedHistorySession.salesCash || 0)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">+ Cobros Taller:</span><span className="text-emerald-300">{formatMoney(selectedHistorySession.repairsCash || 0)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">- Gastos / Repuestos:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.expensesCash || 0)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">- Salidas Menores Cierre:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.manualExpensesCash || 0)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">- Devoluciones Seña:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.depositRefundsCash || 0)}</span></div>
+                  {selectedHistorySession.status === 'CERRADA' && (
+                    <div className="pt-2 mt-1 border-t border-slate-800 space-y-1">
+                      <div className="flex justify-between font-bold"><span className="text-slate-300">Esperado:</span><span className="text-white">{formatMoney(selectedHistorySession.expectedCash || 0)}</span></div>
+                      <div className="flex justify-between font-bold"><span className="text-slate-300">Contado Físico:</span><span className="text-emerald-400">{formatMoney(selectedHistorySession.actualCash || 0)}</span></div>
+                      <div className="flex justify-between font-extrabold">
+                        <span className="text-slate-300">Diferencia:</span>
+                        <span className={(selectedHistorySession.difference || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}>
+                          {formatMoney(selectedHistorySession.difference || 0)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Columna QR / Banco */}
+              <div className="p-4 rounded-2xl bg-[#131926] border border-cyan-500/25 space-y-2">
+                <h4 className="font-extrabold text-[#00E5FF] uppercase tracking-wider text-[11px]">📱 Canal Banco / QR</h4>
+                <div className="space-y-1.5 font-mono text-[11px]">
+                  <div className="flex justify-between"><span className="text-slate-400">Fondo Inicial QR:</span><span className="text-white">{formatMoney(selectedHistorySession.initialQr || 0)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">+ Ventas Mostrador QR:</span><span className="text-cyan-300">{formatMoney(selectedHistorySession.salesQr || 0)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">+ Cobros Taller QR:</span><span className="text-cyan-300">{formatMoney(selectedHistorySession.repairsQr || 0)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">- Gastos / Repuestos QR:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.expensesQr || 0)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">- Salidas Menores QR:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.manualExpensesQr || 0)}</span></div>
+                  <div className="flex justify-between"><span className="text-slate-400">- Cambios / Devol. QR:</span><span className="text-rose-400">-{formatMoney((selectedHistorySession.changeQrOut || 0) + (selectedHistorySession.depositRefundsQr || 0))}</span></div>
+                  {selectedHistorySession.status === 'CERRADA' && (
+                    <div className="pt-2 mt-1 border-t border-slate-800 space-y-1">
+                      <div className="flex justify-between font-bold"><span className="text-slate-300">Esperado Banco:</span><span className="text-white">{formatMoney(selectedHistorySession.expectedQrTotal || 0)}</span></div>
+                      <div className="flex justify-between font-bold"><span className="text-slate-300">Real en Banco:</span><span className="text-[#00E5FF]">{formatMoney(selectedHistorySession.actualQr ?? selectedHistorySession.expectedQrTotal ?? 0)}</span></div>
+                      <div className="flex justify-between font-extrabold">
+                        <span className="text-slate-300">Diferencia QR:</span>
+                        <span className={(selectedHistorySession.differenceQr || 0) >= 0 ? 'text-[#00E5FF]' : 'text-red-400'}>
+                          {formatMoney(selectedHistorySession.differenceQr || 0)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {(selectedHistorySession.notes || selectedHistorySession.closeNotes) && (
+              <div className="p-3.5 rounded-2xl bg-[#131926] border border-[#1E293B] text-xs space-y-1.5">
+                {selectedHistorySession.notes && (
+                  <p className="text-slate-300">
+                    <span className="text-slate-500 font-bold uppercase text-[10px] mr-1.5">Nota Apertura:</span>
+                    {selectedHistorySession.notes}
+                  </p>
+                )}
+                {selectedHistorySession.closeNotes && (
+                  <p className="text-amber-200">
+                    <span className="text-amber-400 font-bold uppercase text-[10px] mr-1.5">Nota Cierre:</span>
+                    {selectedHistorySession.closeNotes}
+                  </p>
+                )}
+              </div>
+            )}
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setSelectedHistorySession(null)}
+                className="px-5 py-2.5 bg-[#131926] hover:bg-[#1E293B] border border-[#1E293B] text-white font-bold rounded-xl text-xs cursor-pointer"
+              >
+                Cerrar Detalle
+              </button>
+            </div>
           </div>
         </div>
       )}
