@@ -19,7 +19,8 @@ import {
   CheckCircle2,
   ShieldAlert,
   Clock,
-  Sparkles
+  Sparkles,
+  Trash2
 } from 'lucide-react';
 import { Modal } from '../../../components/common/Modal';
 import { AddLineItemModal } from './AddLineItemModal';
@@ -31,10 +32,12 @@ import {
   DECLARE_REPAIR_ABANDONMENT,
   UPDATE_REPAIR_QUOTE,
   GENERATE_REPAIR_INVOICE,
-  GET_CURRENT_CASH_SESSION
+  GET_CURRENT_CASH_SESSION,
+  REMOVE_REPAIR_PART
 } from '../../../api/graphql';
 import { formatMoney, createWhatsAppLink } from '../../../utils/format';
 import { Can } from '../../../components/auth/Can';
+import { normalizeMediaUrl } from '../../../utils/network';
 
 interface RepairDetailModalProps {
   isOpen: boolean;
@@ -67,6 +70,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   const [techNotes, setTechNotes] = useState(order?.technicianNotes || '');
   const [authorizedWork, setAuthorizedWork] = useState(order?.authorizedWork || '');
   const [techObs, setTechObs] = useState(order?.techObservations || '');
+  const [accessoriesNotes, setAccessoriesNotes] = useState(order?.accessoriesNotes || '');
   const [deliveryPromiseDate, setDeliveryPromiseDate] = useState(order?.deliveryPromiseDate || '');
   const [quoteAmount, setQuoteAmount] = useState<number | ''>(order?.estimatedTotal || 0);
   const [isModifyingCost, setIsModifyingCost] = useState(order?.estimatedTotal === 0);
@@ -74,12 +78,16 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   // Referencias para evitar reseteos de formulario al refrescar repuestos
   const lastTicketRef = React.useRef<string | null>(null);
   const wasOpenRef = React.useRef<boolean>(false);
+  const lastSyncedRemainingRef = React.useRef<number | null>(null);
+  const lastSyncedEstimatedRef = React.useRef<number | null>(null);
   
-  // Estado de Liquidación / Entrega
+  // Estado de Liquidación / Entrega y Cambio (Efectivo / QR)
   const [finalCash, setFinalCash] = useState<number | ''>(order?.remainingBalance || 0);
   const [finalQr, setFinalQr] = useState<number | ''>(0);
+  const [hasChange, setHasChange] = useState(false);
+  const [changeMethod, setChangeMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
   const [warrantyChoice, setWarrantyChoice] = useState('3_SEMANAS');
-  const [warrantyNotes] = useState('');
+  const [warrantyNotes, setWarrantyNotes] = useState('');
   
   // Estado de Devolución de seña
   const [refundCash, setRefundCash] = useState<number | ''>(order?.depositCash || 0);
@@ -99,6 +107,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   const [abandonMutation] = useMutation<any>(DECLARE_REPAIR_ABANDONMENT);
   const [updateQuoteMutation, { loading: updatingQuote }] = useMutation<any>(UPDATE_REPAIR_QUOTE);
   const [generateInvoiceMutation, { loading: generatingInvoice }] = useMutation<any>(GENERATE_REPAIR_INVOICE);
+  const [removePartMutation, { loading: removingPart }] = useMutation<any>(REMOVE_REPAIR_PART);
 
   // Fecha mínima para el input de fecha (hoy)
   const todayStr = React.useMemo(() => {
@@ -131,14 +140,20 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
     if (order && (isNewOpen || isDifferentTicket)) {
       wasOpenRef.current = true;
       lastTicketRef.current = order.ticketNumber;
+      lastSyncedEstimatedRef.current = Number(order.estimatedTotal || 0);
+      lastSyncedRemainingRef.current = Number(order.remainingBalance || 0);
 
       setTechNotes(order.technicianNotes || '');
       setAuthorizedWork(order.authorizedWork || '');
       setTechObs(order.techObservations || '');
+      setAccessoriesNotes(order.accessoriesNotes || '');
       setDeliveryPromiseDate(order.deliveryPromiseDate || '');
       setQuoteAmount(order.estimatedTotal || 0);
       setIsModifyingCost(order.estimatedTotal === 0);
       setFinalCash(order.remainingBalance || 0);
+      setFinalQr(0);
+      setHasChange(false);
+      setChangeMethod('EFECTIVO');
       const totalPaidDeposit = (order.depositCash || 0) + (order.depositQr || 0);
       setRefundCash(totalPaidDeposit > 0 ? totalPaidDeposit : (order.depositCash || 0));
       if (order.depositQr > 0 && order.depositCash === 0) {
@@ -158,6 +173,22 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       } else {
         setActiveTab('GENERAL');
       }
+    } else if (order && wasOpenRef.current && !isDifferentTicket) {
+      // Si se agregó o eliminó un accesorio/extra que cambió el total o saldo pendiente con el modal abierto,
+      // sincronizar automáticamente el monto en Tab 3 (Liquidación & Recibo)
+      const nextEst = Number(order.estimatedTotal || 0);
+      const nextRem = Number(order.remainingBalance || 0);
+      if (lastSyncedEstimatedRef.current !== nextEst) {
+        lastSyncedEstimatedRef.current = nextEst;
+        setQuoteAmount(nextEst);
+      }
+      if (lastSyncedRemainingRef.current !== nextRem) {
+        lastSyncedRemainingRef.current = nextRem;
+        setFinalCash(nextRem);
+        setFinalQr(0);
+        setHasChange(false);
+        setChangeMethod('EFECTIVO');
+      }
     }
   }, [isOpen, order]);
 
@@ -166,6 +197,10 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   // Cálculos de Techo Presupuestario y Margen en Vivo
   const agreedBudget = Number(order.estimatedTotal || 0);
   const totalPartsCost = (order.parts || []).reduce((acc: number, p: any) => acc + Number(p.cost || 0), 0);
+  const extraAddedToTotal = (order.parts || []).reduce(
+    (acc: number, p: any) => acc + (p.addsToTotal ? Number(p.price || 0) : 0),
+    0
+  );
   const currentProfit = Number(quoteAmount || 0) - totalPartsCost;
   const grossProfit = currentProfit;
   const isOverBudget = Number(quoteAmount || 0) > 0 && totalPartsCost > Number(quoteAmount || 0);
@@ -196,6 +231,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         technicianNotes: techNotes,
         authorizedWork: authorizedWork,
         techObservations: techObs,
+        accessoriesNotes: accessoriesNotes,
         deliveryPromiseDate: deliveryPromiseDate || null,
         status: 'EN_PROCESO'
       }
@@ -212,6 +248,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         technicianNotes: techNotes,
         authorizedWork: authorizedWork,
         techObservations: techObs,
+        accessoriesNotes: accessoriesNotes,
         deliveryPromiseDate: deliveryPromiseDate || null,
         status: order.status
       }
@@ -228,6 +265,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         technicianNotes: techNotes,
         authorizedWork: authorizedWork,
         techObservations: techObs,
+        accessoriesNotes: accessoriesNotes,
         deliveryPromiseDate: deliveryPromiseDate || null,
         status: newStatus || order.status
       }
@@ -237,6 +275,20 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   };
 
   const handleGenerateInvoice = async () => {
+    if (!isOrderClosed && accessoriesNotes !== (order.accessoriesNotes || '')) {
+      await updateQuoteMutation({
+        variables: {
+          ticketNumber: order.ticketNumber,
+          estimatedTotal: Number(quoteAmount || order.estimatedTotal || 0),
+          technicianNotes: techNotes,
+          authorizedWork: authorizedWork,
+          techObservations: techObs,
+          accessoriesNotes: accessoriesNotes,
+          deliveryPromiseDate: deliveryPromiseDate || null,
+          status: order.status
+        }
+      });
+    }
     await generateInvoiceMutation({
       variables: {
         ticketNumber: order.ticketNumber
@@ -245,25 +297,71 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
     onRefresh?.();
   };
 
+  const handleRemovePart = async (part: any) => {
+    if (isOrderClosed) return;
+    const extraMsg = part.addsToTotal && Number(part.price || 0) > 0
+      ? ` También se restará ${formatMoney(part.price)} del total a cobrar al cliente.`
+      : '';
+    if (!window.confirm(`¿Eliminar "${part.name}" de esta orden?${extraMsg} Si era de almacén con stock controlado, se restaurará la unidad automáticamente.`)) {
+      return;
+    }
+    try {
+      await removePartMutation({
+        variables: { partId: Number(part.id) }
+      });
+      onRefresh?.();
+    } catch (err: any) {
+      alert(err.message || 'No se pudo eliminar el repuesto.');
+    }
+  };
+
+  // Cálculos de Liquidación y Cambio al Cliente
+  const pendingBalance = Number(order.remainingBalance || 0);
+  const totalHandedByClient = Number(finalCash || 0) + Number(finalQr || 0);
+  const computedChange = hasChange
+    ? Math.max(0, Number((totalHandedByClient - pendingBalance).toFixed(2)))
+    : 0;
+
   const handleDeliver = async (isFixed: boolean) => {
     const finalAmount = Number(finalCash || 0) + Number(finalQr || 0);
-    if (finalAmount > 0 && !isCajaOpen) {
-      alert('Operación bloqueada: La caja diaria se encuentra CERRADA. Debe realizar la Apertura de Caja antes de cobrar el saldo de la reparación.');
+    if ((finalAmount > 0 || computedChange > 0) && !isCajaOpen) {
+      alert('Operación bloqueada: La caja diaria se encuentra CERRADA. Debe realizar la Apertura de Caja antes de cobrar el saldo o entregar cambio.');
       return;
     }
 
-    await deliverMutation({
-      variables: {
-        ticketNumber: order.ticketNumber,
-        finalPaymentCash: Number(finalCash || 0),
-        finalPaymentQr: Number(finalQr || 0),
-        isFixed,
-        warranty: isFixed ? warrantyChoice : 'SIN_GARANTIA',
-        warrantyCustomNotes: warrantyNotes
-      }
-    });
-    onRefresh?.();
-    onClose();
+    if (isFixed && !hasChange && finalAmount > pendingBalance + 0.01) {
+      alert(
+        `El monto recibido (${formatMoney(finalAmount)}) es mayor al saldo pendiente (${formatMoney(pendingBalance)}).\n\nActiva el switch "Dar Cambio / Vuelto" para elegir si entregarás los ${formatMoney(finalAmount - pendingBalance)} de cambio en Efectivo o por QR.`
+      );
+      return;
+    }
+
+    if (isFixed && hasChange && finalAmount < pendingBalance - 0.01) {
+      alert(
+        `Con la opción de cambio activa, el monto entregado por el cliente (${formatMoney(finalAmount)}) no cubre el saldo pendiente (${formatMoney(pendingBalance)}).`
+      );
+      return;
+    }
+
+    try {
+      await deliverMutation({
+        variables: {
+          ticketNumber: order.ticketNumber,
+          finalPaymentCash: Number(finalCash || 0),
+          finalPaymentQr: Number(finalQr || 0),
+          isFixed,
+          warranty: isFixed ? warrantyChoice : 'SIN_GARANTIA',
+          warrantyCustomNotes: warrantyChoice === 'PERSONALIZADO' ? warrantyNotes : null,
+          accessoriesNotes: accessoriesNotes,
+          changeAmount: hasChange ? computedChange : 0,
+          changeMethod: hasChange ? changeMethod : 'EFECTIVO'
+        }
+      });
+      onRefresh?.();
+      onClose();
+    } catch (err: any) {
+      alert(err.message || 'Error al registrar la entrega.');
+    }
   };
 
   const handleRefund = async () => {
@@ -272,16 +370,20 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       return;
     }
 
-    await refundMutation({
-      variables: {
-        ticketNumber: order.ticketNumber,
-        refundCash: Number(refundCash || 0),
-        refundMethod: refundMethod,
-        reason: refundReason
-      }
-    });
-    onRefresh?.();
-    onClose();
+    try {
+      await refundMutation({
+        variables: {
+          ticketNumber: order.ticketNumber,
+          refundCash: Number(refundCash || 0),
+          refundMethod: refundMethod,
+          reason: refundReason
+        }
+      });
+      onRefresh?.();
+      onClose();
+    } catch (err: any) {
+      alert(err.message || 'Error al procesar la devolución.');
+    }
   };
 
   const handleAbandon = async () => {
@@ -352,12 +454,12 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
             </div>
             {order.invoicePdfUrl && (
               <a
-                href={order.invoicePdfUrl}
+                href={normalizeMediaUrl(order.invoicePdfUrl)}
                 target="_blank"
                 rel="noreferrer"
                 className="px-3.5 py-1.5 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 rounded-xl font-bold text-xs flex items-center gap-1.5 shrink-0 transition"
               >
-                <Printer size={13} /> Ver Factura PDF
+                <Printer size={13} /> Ver Recibo PDF
               </a>
             )}
           </div>
@@ -457,7 +559,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 )}
               </button>
 
-              {/* TAB 3: LIQUIDACIÓN & FACTURA (OCULTA EN REPARACIÓN) */}
+              {/* TAB 3: LIQUIDACIÓN & RECIBO (OCULTA EN REPARACIÓN) */}
               {(isRetiroPhase || isOrderClosed) && (
                 <button
                   onClick={() => setActiveTab('ENTREGA')}
@@ -467,7 +569,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                       : 'border-transparent text-[#94A3B8] hover:text-white'
                   }`}
                 >
-                  <span>3. Liquidación & Factura</span>
+                  <span>3. Liquidación & Recibo</span>
                   {order.invoicePdfUrl && <FileText size={12} className="text-cyan-400" />}
                 </button>
               )}
@@ -1352,15 +1454,16 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 <thead className="bg-[#131926] text-[#94A3B8] border-b border-[#1E293B] text-[10px] uppercase tracking-wider">
                   <tr>
                     <th className="p-3">Pieza / Servicio</th>
-                    <th className="p-3">Origen</th>
+                    <th className="p-3">Origen / Canal</th>
                     <th className="p-3">Costo (Caja Chica)</th>
                     <th className="p-3">Precio Cliente</th>
+                    {!isOrderClosed && <th className="p-3 text-right">Acción</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1E293B]">
                   {order.parts?.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="p-6 text-center text-[#64748B]">
+                      <td colSpan={isOrderClosed ? 4 : 5} className="p-6 text-center text-[#64748B]">
                         No hay piezas ni gastos registrados para este equipo.
                       </td>
                     </tr>
@@ -1369,10 +1472,45 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                       <tr key={p.id} className="hover:bg-[#131926]/50">
                         <td className="p-3 font-semibold text-white">{p.name}</td>
                         <td className="p-3 text-[#94A3B8]">
-                          {p.sourceType === 'INTERNAL' ? 'Almacén PhoneFix' : `Caseta (${p.supplierName || 'Externa'})`}
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span>{p.sourceType === 'INTERNAL' ? 'Almacén PhoneFix' : `Caseta (${p.supplierName || 'Externa'})`}</span>
+                            {p.sourceType === 'EXTERNAL' && p.cost > 0 && (
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold ${
+                                p.paymentMethod === 'QR'
+                                  ? 'bg-blue-500/15 text-blue-300 border border-blue-500/30'
+                                  : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                              }`}>
+                                {p.paymentMethod === 'QR' ? 'QR' : 'Efectivo'}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="p-3 font-mono text-red-400">{formatMoney(p.cost)}</td>
-                        <td className="p-3 font-mono font-bold text-[#00E5FF]">{formatMoney(p.price)}</td>
+                        <td className="p-3 font-mono font-bold text-[#00E5FF]">
+                          <div>{formatMoney(p.price)}</div>
+                          {p.addsToTotal ? (
+                            <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                              + Suma al cobro
+                            </span>
+                          ) : (
+                            <span className="inline-block mt-0.5 text-[9px] text-slate-500 font-normal">
+                              Incluido en presupuesto
+                            </span>
+                          )}
+                        </td>
+                        {!isOrderClosed && (
+                          <td className="p-3 text-right">
+                            <button
+                              type="button"
+                              disabled={removingPart}
+                              onClick={() => handleRemovePart(p)}
+                              className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/25 border border-red-500/30 text-red-400 hover:text-red-300 transition cursor-pointer disabled:opacity-40"
+                              title="Eliminar repuesto cargado por error"
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -1420,7 +1558,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         {activeTab === 'ENTREGA' && (
           <div className="space-y-6 text-xs">
 
-            {/* SECCIÓN FACTURA / COMPROBANTE DIGITAL EN MINIO */}
+            {/* SECCIÓN RECIBO / ORDEN DE TRABAJO DIGITAL EN MINIO */}
             <div className="p-5 rounded-2xl bg-[#131926] border border-cyan-500/30 space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -1429,10 +1567,10 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                   </div>
                   <div>
                     <h4 className="text-sm font-bold text-white flex items-center gap-2">
-                      Comprobante de Servicio y Garantía (MinIO S3)
+                      Recibo — Orden de Trabajo (Formato Eco-Tinta)
                     </h4>
                     <p className="text-[11px] text-slate-400">
-                      Documento PDF con logo oficial PhoneFix, afiliación ASOTTECMO y póliza de garantía de 3 semanas.
+                      Recibo PDF sin gasto de tinta con logo oficial PhoneFix, estado físico, detalle técnico y garantía.
                     </p>
                   </div>
                 </div>
@@ -1444,16 +1582,31 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 )}
               </div>
 
+              {!isOrderClosed && (
+                <div className="pt-1">
+                  <label className="block text-[#94A3B8] font-semibold text-[11px] mb-1">
+                    Accesorios Adquiridos / Incluidos en el Recibo <span className="text-[#64748B]">(Opcional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={accessoriesNotes}
+                    onChange={e => setAccessoriesNotes(e.target.value)}
+                    placeholder="Ej. Vidrio templado 9D, funda protectora, cargador original..."
+                    className="w-full px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] focus:border-[#00E5FF] outline-none text-xs"
+                  />
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-3 pt-2">
                 {order.invoicePdfUrl && (
                   <a
-                    href={order.invoicePdfUrl}
+                    href={normalizeMediaUrl(order.invoicePdfUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-4 py-2.5 bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/50 text-cyan-300 font-extrabold rounded-xl text-xs flex items-center gap-2 transition shadow-lg shadow-cyan-500/10 cursor-pointer"
                   >
                     <Printer size={15} />
-                    Ver / Imprimir Comprobante PDF
+                    Ver / Imprimir Recibo PDF
                   </a>
                 )}
 
@@ -1465,10 +1618,10 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 >
                   <FileText size={15} />
                   {generatingInvoice
-                    ? 'Generando PDF en MinIO...'
+                    ? 'Generando Recibo PDF...'
                     : order.invoicePdfUrl
-                    ? 'Regenerar Comprobante PDF'
-                    : 'Generar Comprobante PDF'}
+                    ? 'Actualizar Recibo PDF'
+                    : 'Generar Recibo PDF'}
                 </button>
               </div>
             </div>
@@ -1478,6 +1631,11 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
               <div>
                 <span className="text-[#94A3B8] block text-[11px]">Total Cotizado / Acordado:</span>
                 <span className="font-extrabold text-white text-lg">{formatMoney(order.estimatedTotal)}</span>
+                {extraAddedToTotal > 0 && (
+                  <span className="block text-[10px] text-cyan-300 font-semibold mt-0.5">
+                    Incluye +{formatMoney(extraAddedToTotal)} en extras/accesorios
+                  </span>
+                )}
               </div>
               <div>
                 <span className="text-[#94A3B8] block text-[11px]">Seña Pagada al Ingresar:</span>
@@ -1486,10 +1644,17 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 </span>
               </div>
               <div>
-                <span className="text-[#94A3B8] block text-[11px]">Saldo Pendiente de Cobro:</span>
-                <span className="font-extrabold text-[#00E5FF] text-xl font-mono">
-                  {formatMoney(order.remainingBalance)}
+                <span className="text-[#94A3B8] block text-[11px]">
+                  {isOrderClosed ? 'Total Neto Cobrado:' : 'Saldo Pendiente de Cobro:'}
                 </span>
+                <span className="font-extrabold text-[#00E5FF] text-xl font-mono">
+                  {formatMoney(isOrderClosed ? order.totalCollected : order.remainingBalance)}
+                </span>
+                {isOrderClosed && Number(order.changeAmount || 0) > 0 && (
+                  <span className="block text-[10px] text-amber-300 font-semibold mt-0.5">
+                    Cambio dado ({order.changeMethod === 'QR' ? 'QR / Banco' : 'Efectivo'}): {formatMoney(order.changeAmount)}
+                  </span>
+                )}
               </div>
             </div>
 
@@ -1514,32 +1679,127 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                   <div className="grid grid-cols-2 gap-3">
                     <div className="space-y-1.5">
                       <label className="block text-[#94A3B8] font-semibold">
-                        Saldo Efectivo (Bs.)
+                        {hasChange ? 'Efectivo Recibido (Bs.)' : 'Saldo Efectivo (Bs.)'}
                       </label>
                       <input
                         type="number"
                         min="0"
                         step="0.5"
                         value={finalCash}
+                        onFocus={e => e.target.select()}
                         onChange={e => setFinalCash(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                        className="w-full px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
+                        className="w-full px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white font-bold outline-none focus:border-[#00E5FF]"
                         placeholder="0.00"
                       />
                     </div>
                     <div className="space-y-1.5">
                       <label className="block text-[#94A3B8] font-semibold">
-                        Saldo QR / Banco (Bs.)
+                        {hasChange ? 'QR Recibido (Bs.)' : 'Saldo QR / Banco (Bs.)'}
                       </label>
                       <input
                         type="number"
                         min="0"
                         step="0.5"
                         value={finalQr}
+                        onFocus={e => e.target.select()}
                         onChange={e => setFinalQr(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                        className="w-full px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
+                        className="w-full px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white font-bold outline-none focus:border-[#00E5FF]"
                         placeholder="0.00"
                       />
                     </div>
+                  </div>
+
+                  {/* SWITCH DE CAMBIO / VUELTO DE PARTE DE LA TIENDA (EFECTIVO O QR) */}
+                  <div className="p-3.5 bg-[#0D121F] border border-[#1E293B] rounded-xl space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-white">
+                          Dar Cambio / Vuelto al Cliente
+                        </p>
+                        <p className="text-[10px] text-[#64748B]">
+                          {hasChange
+                            ? 'Elige si devuelves el cambio en efectivo o por QR'
+                            : 'Actívalo si el cliente paga con billete mayor (ej. Bs. 100)'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = !hasChange;
+                          setHasChange(next);
+                          if (!next) {
+                            setFinalCash(order.remainingBalance || 0);
+                            setFinalQr(0);
+                            setChangeMethod('EFECTIVO');
+                          }
+                        }}
+                        className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                          hasChange ? 'bg-[#00E5FF]' : 'bg-[#334155]'
+                        }`}
+                        title={hasChange ? 'Desactivar cambio' : 'Habilitar cambio al cliente'}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow-md ${
+                            hasChange ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    {hasChange && (
+                      <div className="pt-2.5 border-t border-[#1E293B] space-y-3">
+                        <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#131926] border border-cyan-500/30">
+                          <div>
+                            <span className="text-[10px] text-[#94A3B8] block">
+                              Recibido: {formatMoney(totalHandedByClient)} • Saldo: {formatMoney(pendingBalance)}
+                            </span>
+                            <span className="text-xs font-bold text-white">
+                              Cambio a Devolver:
+                            </span>
+                          </div>
+                          <span className={`text-base font-extrabold font-mono ${
+                            computedChange > 0 ? 'text-[#00E5FF]' : 'text-slate-400'
+                          }`}>
+                            {formatMoney(computedChange)}
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="block text-[#94A3B8] font-semibold text-[11px]">
+                            ¿Por qué medio entrega el cambio la tienda?
+                          </label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setChangeMethod('EFECTIVO')}
+                              className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                                changeMethod === 'EFECTIVO'
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40 shadow-sm'
+                                  : 'bg-[#131926] text-slate-400 border-[#1E293B] hover:text-white'
+                              }`}
+                            >
+                              💵 En Efectivo
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setChangeMethod('QR')}
+                              className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                                changeMethod === 'QR'
+                                  ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 shadow-sm'
+                                  : 'bg-[#131926] text-slate-400 border-[#1E293B] hover:text-white'
+                              }`}
+                            >
+                              📱 Por QR / Banco
+                            </button>
+                          </div>
+                          <p className="text-[10px] text-[#64748B] leading-relaxed">
+                            {changeMethod === 'QR'
+                              ? `El efectivo recibido (${formatMoney(Number(finalCash || 0))}) queda íntegro en Caja Física y se descuentan ${formatMoney(computedChange)} del saldo en Banco QR.`
+                              : `Se entrega ${formatMoney(computedChange)} en efectivo de la gaveta (ingreso neto en caja: ${formatMoney(Math.max(0, Number(finalCash || 0) - computedChange))}).`}
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Selección de Garantía */}
@@ -1557,7 +1817,17 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                       <option value="1_MES">1 Mes</option>
                       <option value="3_MESES">3 Meses (Pantallas OLED / Calidad Original)</option>
                       <option value="SIN_GARANTIA">Sin Garantía</option>
+                      <option value="PERSONALIZADO">Personalizada</option>
                     </select>
+                    {warrantyChoice === 'PERSONALIZADO' && (
+                      <input
+                        type="text"
+                        value={warrantyNotes}
+                        onChange={e => setWarrantyNotes(e.target.value)}
+                        placeholder="Especificar condición o plazo de garantía..."
+                        className="w-full mt-2 px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF] text-xs"
+                      />
+                    )}
                   </div>
 
                   <button
@@ -1673,6 +1943,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         ticketNumber={order.ticketNumber}
         budgetCap={agreedBudget}
         currentCost={totalPartsCost}
+        defaultAddToTotal={isRetiroPhase}
         onSuccess={onRefresh}
       />
 

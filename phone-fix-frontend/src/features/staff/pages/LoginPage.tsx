@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation } from '@apollo/client/react';
 import { useAuth } from '../../../context/AuthContext';
 import { LOGIN_MUTATION } from '../../../api/graphql';
-import { Lock, User, ShieldCheck, Zap } from 'lucide-react';
+import { Lock, User, ShieldCheck } from 'lucide-react';
+import phoneFixLogo from '../../../assets/logo_phonefix.png';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
@@ -53,13 +54,12 @@ export const LoginPage: React.FC = () => {
       <div className="relative z-10 w-full max-w-md bg-[#0D121F]/90 backdrop-blur-2xl border border-[#1E293B] p-8 md:p-10 rounded-3xl shadow-2xl shadow-black/80 glow-cyan-subtle">
         
         {/* Header Branding */}
-        <div className="text-center mb-8 flex flex-col items-center">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-[#00E5FF]/20 to-[#00E5FF]/5 border border-[#00E5FF]/30 flex items-center justify-center mb-4 glow-cyan-subtle">
-            <Zap className="w-8 h-8 text-[#00E5FF]" />
-          </div>
-          <h1 className="text-3xl md:text-4xl font-extrabold tracking-tight text-white mb-1">
-            PHONE<span className="text-[#00E5FF]">FIX</span>
-          </h1>
+        <div className="text-center mb-7 flex flex-col items-center">
+          <img
+            src={phoneFixLogo}
+            alt="PhoneFix"
+            className="w-44 sm:w-52 h-auto object-contain mb-3 select-none drop-shadow-[0_0_22px_rgba(0,229,255,0.28)]"
+          />
           <p className="text-xs font-semibold uppercase tracking-widest text-[#94A3B8] flex items-center gap-1.5 mt-1">
             <ShieldCheck size={14} className="text-[#00E5FF]" />
             Sistema de Taller & Punto de Venta

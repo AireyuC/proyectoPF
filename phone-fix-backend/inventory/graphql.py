@@ -3,6 +3,7 @@ from typing import Optional, List
 from decimal import Decimal
 from django.db.models import Q, F
 from .models import Product
+from core.auth_graphql import require_auth
 
 @strawberry.type
 class ProductType:
@@ -52,61 +53,71 @@ class InventoryQuery:
     @strawberry.field
     def products(
         self, 
+        info: strawberry.Info,
         search: Optional[str] = None, 
         category: Optional[str] = None,
         low_stock_only: Optional[bool] = False
     ) -> List[ProductType]:
+        require_auth(info)
         qs = Product.objects.all().order_by("name")
         if search:
             qs = qs.filter(Q(name__icontains=search) | Q(location__icontains=search))
         if category:
             qs = qs.filter(category=category)
         if low_stock_only:
-            qs = qs.filter(is_stock_managed=True, stock__lte=models.F('min_stock'))
+            qs = qs.filter(is_stock_managed=True, stock__lte=F('min_stock'))
         return [ProductType.from_model(p) for p in qs]
 
     @strawberry.field
-    def product(self, id: int) -> Optional[ProductType]:
+    def product(self, info: strawberry.Info, id: int) -> Optional[ProductType]:
+        require_auth(info)
         p = Product.objects.filter(id=id).first()
         return ProductType.from_model(p) if p else None
 
 @strawberry.type
 class InventoryMutation:
     @strawberry.mutation
-    def create_product(self, input: ProductInput) -> ProductType:
+    def create_product(self, info: strawberry.Info, input: ProductInput) -> ProductType:
+        require_auth(info)
+        if input.cost_price < 0 or input.sale_price < 0:
+            raise ValueError("Los precios y costos no pueden ser negativos.")
         p = Product.objects.create(
-            name=input.name,
+            name=input.name.strip(),
             category=input.category,
             cost_price=Decimal(str(input.cost_price)),
             sale_price=Decimal(str(input.sale_price)),
             is_stock_managed=input.is_stock_managed,
-            stock=input.stock,
-            min_stock=input.min_stock,
+            stock=max(0, input.stock),
+            min_stock=max(0, input.min_stock),
             location=input.location
         )
         return ProductType.from_model(p)
 
     @strawberry.mutation
-    def update_product(self, id: int, input: ProductInput) -> Optional[ProductType]:
+    def update_product(self, info: strawberry.Info, id: int, input: ProductInput) -> Optional[ProductType]:
+        require_auth(info)
+        if input.cost_price < 0 or input.sale_price < 0:
+            raise ValueError("Los precios y costos no pueden ser negativos.")
         p = Product.objects.filter(id=id).first()
         if not p:
             return None
-        p.name = input.name
+        p.name = input.name.strip()
         p.category = input.category
         p.cost_price = Decimal(str(input.cost_price))
         p.sale_price = Decimal(str(input.sale_price))
         p.is_stock_managed = input.is_stock_managed
-        p.stock = input.stock
-        p.min_stock = input.min_stock
+        p.stock = max(0, input.stock)
+        p.min_stock = max(0, input.min_stock)
         p.location = input.location
         p.save()
         return ProductType.from_model(p)
 
     @strawberry.mutation
-    def adjust_stock(self, id: int, quantity_delta: int) -> Optional[ProductType]:
+    def adjust_stock(self, info: strawberry.Info, id: int, quantity_delta: int) -> Optional[ProductType]:
+        require_auth(info)
         p = Product.objects.filter(id=id).first()
         if not p:
             return None
-        p.stock += quantity_delta
+        p.stock = max(0, p.stock + quantity_delta)
         p.save()
         return ProductType.from_model(p)

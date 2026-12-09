@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { X, Store, ShoppingBag, Plus, RefreshCw, Lock } from 'lucide-react';
 import { ADD_REPAIR_PART, GET_SUPPLIERS, GET_PRODUCTS, GET_CURRENT_CASH_SESSION } from '../../../api/graphql';
@@ -10,6 +10,7 @@ interface AddLineItemModalProps {
   ticketNumber: string;
   budgetCap?: number;
   currentCost?: number;
+  defaultAddToTotal?: boolean;
   onSuccess?: () => void;
 }
 
@@ -19,6 +20,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
   ticketNumber,
   budgetCap = 0,
   currentCost = 0,
+  defaultAddToTotal = false,
   onSuccess
 }) => {
   const [sourceType, setSourceType] = useState<'INTERNAL' | 'EXTERNAL'>('INTERNAL');
@@ -29,8 +31,15 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
   const [supplierId, setSupplierId] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
   const [isPaid, setIsPaid] = useState(false);
+  const [addsToTotal, setAddsToTotal] = useState(Boolean(defaultAddToTotal));
   const [errorMsg, setErrorMsg] = useState('');
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setAddsToTotal(Boolean(defaultAddToTotal));
+    }
+  }, [isOpen, defaultAddToTotal]);
 
   const { data: suppliersData, refetch: refetchSuppliers } = useQuery<any>(GET_SUPPLIERS);
   const { data: productsData } = useQuery<any>(GET_PRODUCTS);
@@ -51,6 +60,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
       setSupplierId(null);
       setPaymentMethod('EFECTIVO');
       setIsPaid(false);
+      setAddsToTotal(Boolean(defaultAddToTotal));
       setErrorMsg('');
     },
     onError: (err: any) => {
@@ -69,6 +79,9 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
         setName(p.name);
         setCost(p.costPrice);
         setPrice(p.salePrice);
+        if (defaultAddToTotal || p.category === 'ACCESORIO' || p.category === 'OTRO') {
+          setAddsToTotal(true);
+        }
       }
     }
   };
@@ -98,7 +111,8 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
           price: Number(price || 0),
           supplierId: sourceType === 'EXTERNAL' ? supplierId : null,
           paymentMethod: sourceType === 'EXTERNAL' ? paymentMethod : 'EFECTIVO',
-          isPaid
+          isPaid,
+          addsToTotal
         }
       }
     });
@@ -252,9 +266,9 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
             </div>
           )}
 
-          {budgetCap > 0 && Number(cost || 0) + currentCost > budgetCap && (
+          {budgetCap > 0 && Number(cost || 0) + currentCost > (budgetCap + (addsToTotal ? Number(price || 0) : 0)) && (
             <div className="p-2.5 rounded-xl bg-red-500/15 border border-red-500/30 text-red-300 text-[11px] font-bold flex items-center gap-1.5">
-              <span>⚠️ Este gasto superará el presupuesto acordado con el cliente (Bs. {budgetCap}).</span>
+              <span>⚠️ Este gasto superará el total acordado con el cliente (Bs. {(budgetCap + (addsToTotal ? Number(price || 0) : 0)).toFixed(2)}).</span>
             </div>
           )}
 
@@ -284,6 +298,47 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
                 placeholder="0.00"
               />
             </div>
+          </div>
+
+          {/* Switch: Sumar precio extra al total a cobrar al cliente */}
+          <div className={`p-3 rounded-xl border transition-all space-y-1.5 ${
+            addsToTotal
+              ? 'bg-cyan-500/10 border-cyan-500/40'
+              : 'bg-[#131926] border-[#1E293B]'
+          }`}>
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-bold text-white">
+                  Sumar al Total a Cobrar al Cliente
+                </p>
+                <p className="text-[10px] text-[#94A3B8]">
+                  {addsToTotal
+                    ? 'Accesorio o extra: aumenta el saldo a pagar en Liquidación y Recibo'
+                    : 'Repuesto interno: ya está incluido dentro del presupuesto acordado'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddsToTotal(prev => !prev)}
+                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                  addsToTotal ? 'bg-[#00E5FF]' : 'bg-[#334155]'
+                }`}
+              >
+                <span
+                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform shadow-md ${
+                    addsToTotal ? 'translate-x-6' : 'translate-x-1'
+                  }`}
+                />
+              </button>
+            </div>
+            {addsToTotal && Number(price || 0) > 0 && (
+              <div className="pt-1.5 border-t border-cyan-500/20 flex items-center justify-between text-[11px]">
+                <span className="text-cyan-200/80">Nuevo Total Orden:</span>
+                <span className="font-mono font-extrabold text-[#00E5FF]">
+                  Bs. {budgetCap.toFixed(2)} + Bs. {Number(price || 0).toFixed(2)} = Bs. {(budgetCap + Number(price || 0)).toFixed(2)}
+                </span>
+              </div>
+            )}
           </div>
 
           {/* Alerta si compra externa con caja cerrada */}

@@ -56,7 +56,7 @@ const METRICS_DICTIONARY: MetricDetail[] = [
       },
       {
         sign: '+',
-        label: 'Señas / Anticipos de Taller',
+        label: 'Anticipos de Taller',
         description: 'Dinero adelantado dejado por clientes al ingresar sus dispositivos para diagnóstico o repuesto.',
         color: 'text-emerald-400'
       },
@@ -127,19 +127,26 @@ const METRICS_DICTIONARY: MetricDetail[] = [
     ],
     notes: [
       '⚠️ Si un cliente paga por QR, NO suma aquí porque ese dinero va directo al banco.',
+      '💡 Si el cliente paga con billete mayor (ej. Bs. 100 por un saldo de Bs. 80) y le das Bs. 20 de cambio por QR, la caja física retiene los +Bs. 100 completos y el banco QR descuenta -Bs. 20.',
       'Este valor es el que se compara contra el "Efectivo Contado" para saber si hay sobrante o faltante.'
     ]
   },
   {
     key: 'SALDO_BANCO_QR',
     title: 'Dinero en Banco (Cobros QR)',
-    shortFormula: 'Cobros QR Totales - Salidas por Transferencia/QR',
+    shortFormula: 'Fondo Inicial QR + Cobros QR - Salidas y Cambios QR',
     color: '#3B82F6',
     badge: 'Cuenta Bancaria',
     icon: <QrCode size={18} className="text-[#3B82F6]" />,
     summaryText:
-      'Muestra el dinero digital acumulado en tu cuenta bancaria o billetera móvil gracias a los cobros por código QR. Es independiente de la caja física.',
+      'Muestra el dinero digital acumulado en tu cuenta bancaria o billetera móvil a partir del fondo inicial QR, los cobros digitales y las salidas/cambios por QR. Es independiente de la caja física.',
     formulaParts: [
+      {
+        sign: '+',
+        label: 'Fondo / Saldo Inicial Banco QR',
+        description: 'Saldo base en tu cuenta QR al momento de abrir el turno (para cambios o gastos digitales).',
+        color: 'text-cyan-400'
+      },
       {
         sign: '+',
         label: 'Ventas de Mostrador por QR',
@@ -160,8 +167,8 @@ const METRICS_DICTIONARY: MetricDetail[] = [
       },
       {
         sign: '-',
-        label: 'Salidas por Transferencia / QR',
-        description: 'Pagos directos a proveedores o casetas realizados vía transferencia digital (si aplica).',
+        label: 'Salidas Menores, Proveedores y Cambios por QR',
+        description: 'Pagos a proveedores/casetas vía QR, devoluciones de seña por QR, cambios entregados por QR y salidas menores por QR registradas al cierre.',
         color: 'text-purple-400'
       },
       {
@@ -340,11 +347,10 @@ export const FinancialMetricsHelpModal: React.FC<FinancialMetricsHelpModalProps>
                 key={m.key}
                 type="button"
                 onClick={() => setSelectedKey(m.key)}
-                className={`flex-shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 border cursor-pointer ${
-                  isSelected
+                className={`flex-shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 border cursor-pointer ${isSelected
                     ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200 shadow-sm shadow-cyan-950/40'
                     : 'bg-[#131926]/60 border-[#1E293B] text-gray-400 hover:text-white hover:border-gray-700'
-                }`}
+                  }`}
               >
                 {m.icon}
                 <span>{m.title.split('(')[0].trim()}</span>
@@ -395,13 +401,12 @@ export const FinancialMetricsHelpModal: React.FC<FinancialMetricsHelpModalProps>
                   className="p-3 rounded-xl bg-[#131926] border border-[#1E293B] flex items-start gap-3"
                 >
                   <span
-                    className={`w-6 h-6 rounded-lg font-mono font-black text-sm flex items-center justify-center shrink-0 ${
-                      part.sign === '+'
+                    className={`w-6 h-6 rounded-lg font-mono font-black text-sm flex items-center justify-center shrink-0 ${part.sign === '+'
                         ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                         : part.sign === '-'
-                        ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
-                        : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                    }`}
+                          ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30'
+                          : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+                      }`}
                   >
                     {part.sign}
                   </span>

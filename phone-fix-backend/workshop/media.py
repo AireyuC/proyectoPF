@@ -4,7 +4,34 @@ import base64
 from urllib.parse import urlsplit, urlunsplit
 import socket
 import boto3
+from PIL import Image as PILImage, ImageOps
 from .invoices import get_s3_client, ensure_bucket_exists, get_public_url
+
+def optimize_image_to_webp_bytes(raw_bytes: bytes, max_dim: int = 1600, quality: int = 78) -> bytes:
+    """
+    Normaliza orientación EXIF de cámaras móviles, limita resolución a 1600px máx.
+    y codifica siempre a WebP real (~120-180 KB por foto) para ahorrar disco en VPS (<100 GB).
+    """
+    try:
+        with PILImage.open(io.BytesIO(raw_bytes)) as img:
+            img = ImageOps.exif_transpose(img)
+            if img.mode == "RGBA":
+                bg = PILImage.new("RGB", img.size, (8, 11, 17))
+                bg.paste(img, mask=img.split()[3])
+                img = bg
+            elif img.mode != "RGB":
+                img = img.convert("RGB")
+
+            w, h = img.size
+            if w > max_dim or h > max_dim:
+                img.thumbnail((max_dim, max_dim), PILImage.Resampling.LANCZOS)
+
+            out = io.BytesIO()
+            img.save(out, format="WEBP", quality=quality, method=4)
+            return out.getvalue()
+    except Exception as e:
+        print(f"Aviso optimizando imagen con Pillow (se usará original): {e}")
+        return raw_bytes
 
 def upload_photo_bytes(data: bytes, s3_key: str, content_type: str = "image/webp") -> tuple[str, str]:
     """Sube bytes de una imagen a MinIO en el bucket phonefix-media y retorna (s3_key, public_url)"""
@@ -57,20 +84,14 @@ def delete_s3_prefix(prefix: str) -> int:
 
 def upload_base64_photo(image_base64: str, s3_key: str) -> tuple[str, str]:
     """
-    Decodifica base64 (con o sin prefijo data:image/...;base64,) y lo sube a MinIO S3.
-    Retorna (s3_key, public_url).
+    Decodifica base64 (con o sin prefijo data:image/...;base64,), lo optimiza a WebP ligero
+    con Pillow y lo sube a MinIO S3. Retorna (s3_key, public_url).
     """
     if "," in image_base64:
-        header, encoded = image_base64.split(",", 1)
-        if "jpeg" in header or "jpg" in header:
-            content_type = "image/jpeg"
-        elif "png" in header:
-            content_type = "image/png"
-        else:
-            content_type = "image/webp"
+        _, encoded = image_base64.split(",", 1)
     else:
         encoded = image_base64
-        content_type = "image/webp"
 
-    data = base64.b64decode(encoded)
-    return upload_photo_bytes(data, s3_key, content_type=content_type)
+    raw_data = base64.b64decode(encoded)
+    webp_data = optimize_image_to_webp_bytes(raw_data, max_dim=1600, quality=78)
+    return upload_photo_bytes(webp_data, s3_key, content_type="image/webp")

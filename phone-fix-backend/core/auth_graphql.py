@@ -16,7 +16,7 @@ class AuthMutation:
     @strawberry.mutation
     def login(self, username: str, password: str) -> AuthPayload | None:
         user = authenticate(username=username, password=password)
-        if user is None:
+        if user is None or not user.is_active:
             return None
         
         if not getattr(user, 'role_ref', None) and not user.is_admin():
@@ -31,13 +31,14 @@ class AuthMutation:
         )
         perms = user.get_all_permission_codes() if hasattr(user, 'get_all_permission_codes') else []
 
+        now_utc = datetime.datetime.now(datetime.timezone.utc)
         # Generate JWT token
         payload = {
             'user_id': user.id,
             'role': user_role,
             'permissions': perms,
-            'exp': datetime.datetime.utcnow() + datetime.timedelta(days=settings.JWT_EXPIRATION_DELTA_DAYS),
-            'iat': datetime.datetime.utcnow()
+            'exp': now_utc + datetime.timedelta(days=settings.JWT_EXPIRATION_DELTA_DAYS),
+            'iat': now_utc
         }
         
         token = jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
@@ -50,6 +51,8 @@ class AuthMutation:
         )
 
 def get_user_from_jwt(request):
+    if not request or not hasattr(request, 'META'):
+        return None
     auth_header = request.META.get('HTTP_AUTHORIZATION')
     if not auth_header or not auth_header.startswith('Bearer '):
         return None
@@ -57,6 +60,23 @@ def get_user_from_jwt(request):
     try:
         payload = jwt.decode(token, settings.JWT_SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
         from staff.models import User
-        return User.objects.get(id=payload['user_id'])
+        user = User.objects.filter(id=payload['user_id'], is_active=True).first()
+        return user
     except (jwt.ExpiredSignatureError, jwt.InvalidTokenError, Exception):
         return None
+
+def require_auth(info):
+    req = getattr(info.context, 'request', info.context)
+    user = get_user_from_jwt(req)
+    if not user:
+        raise PermissionError("No autenticado: Tu sesión ha expirado o debes iniciar sesión nuevamente.")
+    return user
+
+def require_perm(info, *perm_codes: str):
+    user = require_auth(info)
+    if user.is_admin():
+        return user
+    for code in perm_codes:
+        if user.has_perm_code(code):
+            return user
+    raise PermissionError("Acceso denegado: No cuentas con los permisos requeridos para esta operación.")

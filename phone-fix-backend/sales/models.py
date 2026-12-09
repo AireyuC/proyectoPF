@@ -95,6 +95,7 @@ class CashSession(models.Model):
     opened_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha y Hora de Apertura")
     opened_by = models.ForeignKey('staff.User', on_delete=models.PROTECT, related_name='opened_cash_sessions', verbose_name="Abierta por")
     initial_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Efectivo Inicial en Caja (Bs.)")
+    initial_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Fondo / Saldo Inicial en Banco QR (Bs.)")
     notes = models.TextField(blank=True, null=True, verbose_name="Notas de Apertura")
 
     closed_at = models.DateTimeField(null=True, blank=True, verbose_name="Fecha y Hora de Cierre")
@@ -107,12 +108,19 @@ class CashSession(models.Model):
     repairs_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Taller Efectivo (Bs.)")
     repairs_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Taller QR (Bs.)")
     expenses_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Egresos y Repuestos Caseta (Bs.)")
+    manual_expenses_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Gastos Operativos Manuales Efectivo al Cierre (Bs.)")
+    expenses_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Egresos y Repuestos por QR (Bs.)")
+    manual_expenses_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Gastos Operativos Manuales QR al Cierre (Bs.)")
     deposit_refunds_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Señas Devueltas (Bs.)")
+    deposit_refunds_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Señas Devueltas por QR (Bs.)")
+    change_qr_out = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Cambio Entregado por QR (Bs.)")
 
     expected_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Efectivo Esperado (Bs.)")
     actual_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Efectivo Físico Arqueado (Bs.)")
     difference = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Diferencia (+/- Bs.)")
-    expected_qr_total = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Total QR Bancario (Bs.)")
+    expected_qr_total = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Total QR Bancario Esperado (Bs.)")
+    actual_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Monto Real en Banco QR (Bs.)")
+    difference_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Diferencia Banco QR (+/- Bs.)")
     receipt_minio_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Foto / Comprobante Cierre en MinIO")
 
     class Meta:
@@ -134,13 +142,70 @@ class CashSession(models.Model):
         return session
 
     def calculate_expected_cash(self):
-        return (self.initial_cash + self.sales_cash + self.repairs_cash) - (self.expenses_cash + self.deposit_refunds_cash)
+        from decimal import Decimal
+        qr_to_cash = sum(
+            (m.amount for m in self.movements.filter(movement_type='TRASPASO_QR_A_EFECTIVO')),
+            Decimal('0')
+        ) if self.pk else Decimal('0')
+        cash_to_qr = sum(
+            (m.amount for m in self.movements.filter(movement_type='TRASPASO_EFECTIVO_A_QR')),
+            Decimal('0')
+        ) if self.pk else Decimal('0')
+        return (self.initial_cash + self.sales_cash + self.repairs_cash + qr_to_cash) - (self.expenses_cash + self.deposit_refunds_cash + cash_to_qr)
 
     def calculate_expected_qr(self):
-        return self.sales_qr + self.repairs_qr
+        from decimal import Decimal
+        qr_to_cash = sum(
+            (m.amount for m in self.movements.filter(movement_type='TRASPASO_QR_A_EFECTIVO')),
+            Decimal('0')
+        ) if self.pk else Decimal('0')
+        cash_to_qr = sum(
+            (m.amount for m in self.movements.filter(movement_type='TRASPASO_EFECTIVO_A_QR')),
+            Decimal('0')
+        ) if self.pk else Decimal('0')
+        return (self.initial_qr + self.sales_qr + self.repairs_qr + cash_to_qr) - (self.expenses_qr + self.deposit_refunds_qr + self.change_qr_out + qr_to_cash)
 
     def __str__(self):
         return f"Sesión Caja #{self.id} [{self.status}] - Apertura: {self.opened_at.strftime('%d/%m/%Y %H:%M')}"
+
+
+class CashMovement(models.Model):
+    class MovementType(models.TextChoices):
+        GASTO = 'GASTO', 'Gasto del Día (Caja Chica)'
+        TRASPASO_QR_A_EFECTIVO = 'TRASPASO_QR_A_EFECTIVO', 'Traspaso Banco QR → Caja Efectivo'
+        TRASPASO_EFECTIVO_A_QR = 'TRASPASO_EFECTIVO_A_QR', 'Traspaso Caja Efectivo → Banco QR'
+
+    cash_session = models.ForeignKey(
+        CashSession,
+        on_delete=models.CASCADE,
+        related_name='movements',
+        verbose_name="Sesión de Caja"
+    )
+    movement_type = models.CharField(
+        max_length=30,
+        choices=MovementType.choices,
+        default=MovementType.GASTO,
+        verbose_name="Tipo de Movimiento"
+    )
+    payment_method = models.CharField(
+        max_length=10,
+        choices=[('EFECTIVO', 'Efectivo'), ('QR', 'QR / Banco')],
+        default='EFECTIVO',
+        verbose_name="Canal (para Gastos)"
+    )
+    amount = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Monto (Bs.)")
+    description = models.CharField(max_length=255, verbose_name="Descripción / Motivo")
+    created_by = models.ForeignKey('staff.User', on_delete=models.PROTECT, verbose_name="Registrado por")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha y Hora")
+
+    class Meta:
+        verbose_name = "Movimiento de Caja Chica"
+        verbose_name_plural = "Movimientos de Caja Chica (Gastos y Traspasos)"
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"[{self.get_movement_type_display()}] Bs. {self.amount} - {self.description}"
+
 
 def assert_cash_session_open():
     return CashSession.assert_open()

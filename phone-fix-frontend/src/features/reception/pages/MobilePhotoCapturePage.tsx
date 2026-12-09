@@ -1,8 +1,12 @@
 // src/features/reception/pages/MobilePhotoCapturePage.tsx
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation } from '@apollo/client/react';
-import { GET_PHOTO_UPLOAD_SESSION, UPLOAD_SESSION_PHOTO } from '../../../api/graphql';
+import {
+  GET_PHOTO_UPLOAD_SESSION,
+  UPLOAD_SESSION_PHOTO,
+  FINISH_PHOTO_UPLOAD_SESSION
+} from '../../../api/graphql';
 import { compressImageToWebP } from '../../../utils/imageCompression';
 import { normalizeMediaUrl } from '../../../utils/network';
 import {
@@ -16,7 +20,8 @@ import {
   Sparkles,
   ShieldCheck,
   Eye,
-  X
+  X,
+  RefreshCw
 } from 'lucide-react';
 
 interface SideConfig {
@@ -80,19 +85,36 @@ export const MobilePhotoCapturePage: React.FC = () => {
   const [previewImage, setPreviewImage] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [isSessionFinished, setIsSessionFinished] = useState<boolean>(false);
+  const [isTabVisible, setIsTabVisible] = useState<boolean>(() => {
+    return typeof document === 'undefined' ? true : document.visibilityState === 'visible';
+  });
+
+  useEffect(() => {
+    const onVisChange = () => setIsTabVisible(document.visibilityState === 'visible');
+    document.addEventListener('visibilitychange', onVisChange);
+    return () => document.removeEventListener('visibilitychange', onVisChange);
+  }, []);
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
   const { data, loading, error, refetch } = useQuery(GET_PHOTO_UPLOAD_SESSION, {
     variables: { token: token || '' },
-    skip: !token,
-    pollInterval: 3000,
+    skip: !token || isSessionFinished,
+    pollInterval: (token && isTabVisible && !isSessionFinished) ? 5000 : 0,
+    fetchPolicy: 'cache-and-network',
   });
 
   const [uploadSessionPhoto] = useMutation(UPLOAD_SESSION_PHOTO);
+  const [finishSessionMutation, { loading: finishingSession }] = useMutation(FINISH_PHOTO_UPLOAD_SESSION);
 
-  const session = (data as any)?.photoUploadSession;
+  // Conservar última sesión válida en memoria para soportar micro-desconexiones de Wi-Fi/4G sin desmontar la cámara
+  const lastValidSessionRef = useRef<any | null>(null);
+  const liveSession = (data as any)?.photoUploadSession;
+  if (liveSession) {
+    lastValidSessionRef.current = liveSession;
+  }
+  const session = liveSession || lastValidSessionRef.current;
   const photos = session?.photos || [];
 
   const getPhotoForSide = (sideKey: string) => {
@@ -111,36 +133,51 @@ export const MobilePhotoCapturePage: React.FC = () => {
     setUploadError(null);
 
     try {
-      // Comprimir a WebP a ~1920px max para preservar detalles de inspección
-      const compressedBase64 = await compressImageToWebP(file, 1920, 0.82);
+      // Comprimir a WebP ~1600px (q=0.78) para carga veloz y ahorro de espacio en VPS
+      const compressedBase64 = await compressImageToWebP(file, 1600, 0.78);
       setPreviewImage(compressedBase64);
 
-      await uploadSessionPhoto({
-        variables: {
-          sessionToken: token,
-          side: currentSide.key,
-          imageBase64: compressedBase64,
-        },
-      });
+      try {
+        await uploadSessionPhoto({
+          variables: {
+            sessionToken: token,
+            side: currentSide.key,
+            imageBase64: compressedBase64,
+          },
+        });
+      } catch (firstErr) {
+        // Reintento automático único ante micro-corte transitorio de red móvil
+        await new Promise(r => setTimeout(r, 900));
+        await uploadSessionPhoto({
+          variables: {
+            sessionToken: token,
+            side: currentSide.key,
+            imageBase64: compressedBase64,
+          },
+        });
+      }
 
-      await refetch();
+      const refetched = await refetch();
+      const updatedPhotos = (refetched?.data as any)?.photoUploadSession?.photos || photos;
       setPreviewImage(null);
 
       // Si quedan lados pendientes, avanzar automáticamente al siguiente
+      const hasPhotoInUpdated = (key: string) => updatedPhotos.some((p: any) => p.side === key);
       const nextPendingIndex = DEVICE_SIDES.findIndex(
-        (s, idx) => idx > activeSideIndex && !getPhotoForSide(s.key)
+        (s, idx) => idx > activeSideIndex && !hasPhotoInUpdated(s.key)
       );
       if (nextPendingIndex !== -1) {
         setActiveSideIndex(nextPendingIndex);
       } else {
-        const anyPendingIndex = DEVICE_SIDES.findIndex(s => !getPhotoForSide(s.key));
+        const anyPendingIndex = DEVICE_SIDES.findIndex(s => !hasPhotoInUpdated(s.key));
         if (anyPendingIndex !== -1) {
           setActiveSideIndex(anyPendingIndex);
         }
       }
     } catch (err: any) {
       console.error('Error al subir foto:', err);
-      setUploadError(err.message || 'Error al procesar y subir la foto.');
+      setUploadError('Hubo una breve interrupción de señal al subir esta foto. Toca "Tomar Foto" o "Galería" para reintentarla (tus fotos previas están a salvo).');
+      setPreviewImage(null);
     } finally {
       setIsUploading(false);
       // Reset input value para permitir tomar otra foto si se desea
@@ -149,11 +186,23 @@ export const MobilePhotoCapturePage: React.FC = () => {
     }
   };
 
-  const handleFinishSession = () => {
-    setIsSessionFinished(true);
+  const handleFinishSession = async () => {
+    setUploadError(null);
+    if (capturedCount === 0) {
+      setUploadError('Toma al menos 1 fotografía antes de enviar a recepción.');
+      return;
+    }
     try {
-      window.close();
-    } catch {}
+      await finishSessionMutation({
+        variables: { sessionToken: token }
+      });
+      setIsSessionFinished(true);
+      try {
+        window.close();
+      } catch {}
+    } catch (err: any) {
+      setUploadError('No se pudo confirmar el envío por una falla temporal de señal. Toca "Listo, Enviar Fotos" nuevamente.');
+    }
   };
 
   if (isSessionFinished) {
@@ -182,7 +231,29 @@ export const MobilePhotoCapturePage: React.FC = () => {
     );
   }
 
-  if (error || !session) {
+  if (!session && error) {
+    return (
+      <div className="min-h-screen bg-[#080B11] text-white flex flex-col items-center justify-center p-6 text-center">
+        <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mb-4">
+          <AlertTriangle className="w-8 h-8" />
+        </div>
+        <h2 className="text-xl font-bold mb-2 text-white">Problema Temporal de Conexión</h2>
+        <p className="text-gray-400 text-sm max-w-xs mb-6">
+          No se pudo conectar con el servidor en este instante. Verifica tu señal Wi-Fi o datos móviles y vuelve a intentar.
+        </p>
+        <button
+          type="button"
+          onClick={() => refetch()}
+          className="px-5 py-3 rounded-xl bg-cyan-500 text-black font-extrabold text-xs flex items-center gap-2 cursor-pointer"
+        >
+          <RefreshCw className="w-4 h-4" />
+          <span>Reintentar Conexión</span>
+        </button>
+      </div>
+    );
+  }
+
+  if (!session) {
     return (
       <div className="min-h-screen bg-[#080B11] text-white flex flex-col items-center justify-center p-6 text-center">
         <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 flex items-center justify-center text-red-400 mb-4">
@@ -190,21 +261,25 @@ export const MobilePhotoCapturePage: React.FC = () => {
         </div>
         <h2 className="text-xl font-bold mb-2 text-white">Sesión No Encontrada</h2>
         <p className="text-gray-400 text-sm max-w-xs mb-6">
-          El enlace QR no es válido o ha expirado. Por favor genera un nuevo código QR desde la pantalla de recepción.
+          El código QR no existe o la recepción fue cancelada desde el mostrador.
         </p>
       </div>
     );
   }
 
-  if (session.isExpired) {
+  if (session.isExpired || session.status === 'EXPIRADO' || session.status === 'COMPLETO') {
     return (
       <div className="min-h-screen bg-[#080B11] text-white flex flex-col items-center justify-center p-6 text-center">
         <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 mb-4">
           <AlertTriangle className="w-8 h-8" />
         </div>
-        <h2 className="text-xl font-bold mb-2 text-amber-400">Sesión Expirada</h2>
+        <h2 className="text-xl font-bold mb-2 text-amber-400">
+          {session.status === 'COMPLETO' ? 'Ticket Ya Emitido' : 'Sesión Finalizada o Expirada'}
+        </h2>
         <p className="text-gray-400 text-sm max-w-xs mb-6">
-          Por seguridad, las sesiones de captura expiran a los 30 minutos. Genera un nuevo código QR en el mostrador.
+          {session.status === 'COMPLETO'
+            ? 'Este pedido ya fue confirmado y cerrado en recepción.'
+            : 'Esta sesión de captura ya no está activa. Si necesitas tomar más fotos, abre nuevamente el QR desde recepción.'}
         </p>
       </div>
     );
@@ -220,13 +295,24 @@ export const MobilePhotoCapturePage: React.FC = () => {
           </div>
           <div>
             <h1 className="text-sm font-bold tracking-tight text-white flex items-center gap-1.5">
-              PhoneFix <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono">Mobile</span>
+              PhoneFix <span className="text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono">
+                {session.reservedTicketNumber ? `#${session.reservedTicketNumber}` : 'Mobile'}
+              </span>
             </h1>
             <p className="text-[11px] text-gray-400">Inspección Pericial de 6 Lados</p>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
+          {error && (
+            <button
+              type="button"
+              onClick={() => refetch()}
+              className="px-2 py-1 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-semibold flex items-center gap-1"
+            >
+              <RefreshCw className="w-3 h-3" /> Reconectar
+            </button>
+          )}
           <div className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-semibold">
             <ShieldCheck className="w-3.5 h-3.5" />
             <span>{capturedCount}/6</span>
@@ -439,15 +525,25 @@ export const MobilePhotoCapturePage: React.FC = () => {
             </button>
           </div>
 
-          {/* Botón de Finalizar Fotos y Salir */}
+          {/* Botón de Finalizar Fotos y Destrabar Recepción en PC */}
           <div className="pt-2 border-t border-gray-800">
             <button
               type="button"
+              disabled={finishingSession || isUploading || capturedCount === 0}
               onClick={handleFinishSession}
-              className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40 transition-all cursor-pointer"
+              className="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 active:scale-[0.98] text-white font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg shadow-emerald-950/40 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Finalizar Fotos y Salir</span>
+              {finishingSession ? (
+                <>
+                  <RefreshCw className="w-4 h-4 animate-spin" />
+                  <span>Confirmando en Recepción...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Listo, Enviar Fotos a Recepción ({capturedCount}/6)</span>
+                </>
+              )}
             </button>
           </div>
         </div>

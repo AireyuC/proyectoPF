@@ -1,14 +1,29 @@
 // src/utils/imageCompression.ts
 
 /**
- * Comprime una imagen en el navegador usando Canvas y la convierte a WebP o JPEG
- * Redimensiona a un máximo de 1920px manteniendo la proporción original
- * y reduce el tamaño de ~10MB a ~150-250KB manteniendo alta nitidez para inspección de rayas/golpes.
+ * Exporta un elemento Canvas a DataURL WebP ligero (con fallback seguro a JPEG para iOS/Safari,
+ * evitando caer nunca a PNG sin comprimir).
+ */
+export function exportCanvasToCompressedDataUrl(
+  canvas: HTMLCanvasElement,
+  quality: number = 0.78
+): string {
+  let dataUrl = canvas.toDataURL("image/webp", quality);
+  if (!dataUrl.startsWith("data:image/webp")) {
+    dataUrl = canvas.toDataURL("image/jpeg", quality);
+  }
+  return dataUrl;
+}
+
+/**
+ * Comprime una imagen en el navegador usando Canvas y la convierte a WebP (o JPEG en iOS)
+ * Redimensiona a un máximo de 1600px manteniendo proporción original (~120-180KB por foto)
+ * preservando nitidez pericial y cuidando el espacio del VPS (< 100 GB).
  */
 export async function compressImageToWebP(
   file: File,
-  maxDimension: number = 1920,
-  quality: number = 0.82
+  maxDimension: number = 1600,
+  quality: number = 0.78
 ): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -48,15 +63,7 @@ export async function compressImageToWebP(
         ctx.imageSmoothingQuality = "high";
         ctx.drawImage(img, 0, 0, width, height);
 
-        // Intentar exportar a WebP
-        let dataUrl = canvas.toDataURL("image/webp", quality);
-
-        // Fallback a JPEG si el navegador no soporta webp export
-        if (!dataUrl.startsWith("data:image/webp")) {
-          dataUrl = canvas.toDataURL("image/jpeg", quality);
-        }
-
-        resolve(dataUrl);
+        resolve(exportCanvasToCompressedDataUrl(canvas, quality));
       };
 
       img.src = reader.result as string;

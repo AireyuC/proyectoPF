@@ -26,8 +26,33 @@ const getApiUri = () => {
   return import.meta.env.VITE_API_URL || 'http://localhost:8000/graphql/';
 };
 
+const customFetch: typeof fetch = async (input, init) => {
+  const response = await fetch(input, init);
+  if (
+    typeof window !== 'undefined' &&
+    !window.location.pathname.startsWith('/login') &&
+    !window.location.pathname.startsWith('/captura-movil') &&
+    !window.location.pathname.startsWith('/camera-session')
+  ) {
+    try {
+      const cloned = response.clone();
+      const json = await cloned.json();
+      if (
+        Array.isArray(json?.errors) &&
+        json.errors.some((e: any) => typeof e?.message === 'string' && e.message.includes('No autenticado:'))
+      ) {
+        window.dispatchEvent(new Event('phonefix:auth-expired'));
+      }
+    } catch {
+      // Ignorar respuestas que no sean JSON
+    }
+  }
+  return response;
+};
+
 const httpLink = createHttpLink({
   uri: getApiUri(),
+  fetch: customFetch,
 });
 
 // Link de autenticación para inyectar el JWT en cada petición

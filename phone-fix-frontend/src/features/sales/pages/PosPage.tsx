@@ -79,9 +79,17 @@ export const PosPage: React.FC = () => {
   const totalAmount = cart.reduce((acc, item) => acc + (item.price * item.qty), 0);
 
   const addToCart = (prod: any) => {
+    if (prod.isStockManaged && prod.stock <= 0) {
+      alert(`"${prod.name}" tiene control estricto de stock y está agotado (0 unidades disponibles).`);
+      return;
+    }
     setCart(prev => {
       const existing = prev.find(item => item.productId === prod.id);
       if (existing) {
+        if (prod.isStockManaged && existing.qty >= prod.stock) {
+          alert(`Solo quedan ${prod.stock} unidad(es) disponibles de "${prod.name}" en inventario.`);
+          return prev;
+        }
         return prev.map(item => item.productId === prod.id ? { ...item, qty: item.qty + 1 } : item);
       }
       return [
@@ -126,6 +134,13 @@ export const PosPage: React.FC = () => {
   const updateQty = (id: string, delta: number) => {
     setCart(prev => prev.map(item => {
       if (item.id === id) {
+        if (delta > 0 && item.productId) {
+          const prod = products.find((p: any) => p.id === item.productId);
+          if (prod && prod.isStockManaged && item.qty + delta > prod.stock) {
+            alert(`Solo quedan ${prod.stock} unidad(es) disponibles de "${prod.name}".`);
+            return item;
+          }
+        }
         return { ...item, qty: Math.max(1, item.qty + delta) };
       }
       return item;
@@ -198,12 +213,14 @@ export const PosPage: React.FC = () => {
 
   const changeDue = Math.max(0, Number(cashReceived || 0) - Number(payCash || 0));
 
+  const isLockedOverlay = !loadingSession && !isCajaOpen && !adminViewOnlyMode;
+
   return (
-    <div className="max-w-7xl mx-auto flex flex-col gap-4 h-full min-h-0">
+    <div className={`relative max-w-7xl mx-auto flex flex-col gap-4 h-full min-h-0 ${isLockedOverlay ? 'overflow-hidden select-none' : ''}`}>
       
-      {/* Modal Flotante de Caja Cerrada con Fondo Difuminado */}
-      {!loadingSession && !isCajaOpen && !adminViewOnlyMode && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fade-in">
+      {/* Capa Difuminada de Caja Cerrada (Debajo del Menú Principal z-40/z-50) */}
+      {isLockedOverlay && (
+        <div className="absolute -inset-4 md:-inset-6 lg:-inset-8 z-30 flex items-center justify-center p-4 bg-[#080B11]/70 backdrop-blur-md animate-fade-in">
           <div className="bg-[#0D121F] border border-red-500/40 rounded-3xl p-6 md:p-8 max-w-lg w-full text-center space-y-6 shadow-2xl shadow-red-950/40">
             <div className="w-16 h-16 rounded-2xl bg-red-500/20 text-red-400 border border-red-500/30 flex items-center justify-center mx-auto shadow-lg shadow-red-500/20">
               <Lock size={32} className="animate-pulse" />

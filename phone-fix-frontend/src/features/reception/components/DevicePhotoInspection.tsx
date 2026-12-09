@@ -18,16 +18,18 @@ import {
   Edit3,
   RotateCcw,
   CameraOff,
-  Trash2
+  ChevronLeft,
+  ChevronRight,
+  Lock
 } from 'lucide-react';
 import {
   GET_PHOTO_UPLOAD_SESSION,
   CREATE_PHOTO_UPLOAD_SESSION,
+  REOPEN_PHOTO_UPLOAD_SESSION,
   UPLOAD_SESSION_PHOTO,
-  UPLOAD_DEVICE_PHOTO,
-  DISCARD_PHOTO_UPLOAD_SESSION
+  UPLOAD_DEVICE_PHOTO
 } from '../../../api/graphql';
-import { compressImageToWebP } from '../../../utils/imageCompression';
+import { compressImageToWebP, exportCanvasToCompressedDataUrl } from '../../../utils/imageCompression';
 import { normalizeMediaUrl } from '../../../utils/network';
 
 export interface DevicePhotoItem {
@@ -88,6 +90,7 @@ export const INSPECTION_SIDES: SideDef[] = [
 
 interface DevicePhotoInspectionProps {
   sessionToken?: string | null;
+  reservedTicketNumber?: string | null;
   onSessionTokenChange?: (token: string | null) => void;
   ticketNumber?: string;
   existingPhotos?: DevicePhotoItem[];
@@ -98,6 +101,7 @@ interface DevicePhotoInspectionProps {
 
 export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
   sessionToken,
+  reservedTicketNumber,
   onSessionTokenChange,
   ticketNumber,
   existingPhotos = [],
@@ -135,21 +139,57 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
   const [isEditingIp, setIsEditingIp] = useState(false);
   const [ipInputVal, setIpInputVal] = useState('');
 
+  // Detección de dispositivo Móvil vs Computadora (PC)
+  const [isMobile, setIsMobile] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+      (window.innerWidth <= 768 && navigator.maxTouchPoints > 0);
+  });
+
+  useEffect(() => {
+    const handleResize = () => {
+      const mobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+        (window.innerWidth <= 768 && navigator.maxTouchPoints > 0);
+      setIsMobile(mobile);
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Modal de captura guiada en móvil y referencias a cámara / galería
+  const [isMobileGuidedModalOpen, setIsMobileGuidedModalOpen] = useState(false);
+  const [mobileActiveSideIndex, setMobileActiveSideIndex] = useState(0);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const mobileCameraInputRef = useRef<HTMLInputElement>(null);
+  const mobileGalleryInputRef = useRef<HTMLInputElement>(null);
   const selectedSideRef = useRef<string>('FRONTAL');
 
   // GraphQL
   const [createSessionMutation, { loading: creatingSession }] = useMutation<any>(CREATE_PHOTO_UPLOAD_SESSION);
+  const [reopenSessionMutation, { loading: reopeningSession }] = useMutation<any>(REOPEN_PHOTO_UPLOAD_SESSION);
   const [uploadSessionPhoto] = useMutation<any>(UPLOAD_SESSION_PHOTO);
   const [uploadDevicePhoto] = useMutation<any>(UPLOAD_DEVICE_PHOTO);
-  const [discardSessionMutation, { loading: discardingSession }] = useMutation<any>(DISCARD_PHOTO_UPLOAD_SESSION);
 
+  // Polling inteligente: solo consulta cada 2.5s mientras el modal de QR está esperando al celular externo
+  // En carga individual directa (móvil o PC), pollInterval es 0.
   const { data: sessionData, refetch: refetchSession } = useQuery<any>(GET_PHOTO_UPLOAD_SESSION, {
     variables: { token: sessionToken || '' },
     skip: !sessionToken,
-    pollInterval: sessionToken ? 2000 : 0,
+    pollInterval: (sessionToken && isQrModalOpen) ? 2500 : 0,
     fetchPolicy: 'cache-and-network'
   });
+
+  const sessionStatus = sessionData?.photoUploadSession?.status;
+  const effectiveReservedTicket = reservedTicketNumber || sessionData?.photoUploadSession?.reservedTicketNumber;
+
+  // Cerrar automáticamente el Modal QR en la PC y apagar el polling apenas el celular externo pulse "Listo"
+  useEffect(() => {
+    if (isQrModalOpen && sessionStatus === 'LISTO_RECEPCION') {
+      setIsQrModalOpen(false);
+      setPhotoVersion(Date.now());
+    }
+  }, [isQrModalOpen, sessionStatus]);
 
   // Detectar IP de red local automáticamente
   useEffect(() => {
@@ -224,38 +264,30 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
     };
   }, []);
 
-  // Iniciar o Abrir Sesión de QR Móvil
+  // Iniciar o Reabrir Sesión de QR Móvil Bloqueante
   const handleOpenQrModal = async () => {
-    if (!sessionToken && onSessionTokenChange) {
-      try {
+    try {
+      if (sessionToken) {
+        await reopenSessionMutation({ variables: { sessionToken } });
+        await refetchSession({ token: sessionToken });
+      } else if (onSessionTokenChange) {
         const res = await createSessionMutation();
         const newToken = res.data?.createPhotoUploadSession?.token;
         if (newToken) {
           onSessionTokenChange(newToken);
         }
-      } catch (err) {
-        console.error('Error al crear sesión de subida:', err);
       }
+      setIsQrModalOpen(true);
+    } catch (err) {
+      console.error('Error al preparar sesión QR:', err);
+      alert('No se pudo activar el código QR para cámara externa. Verifica tu conexión.');
     }
-    setIsQrModalOpen(true);
   };
 
-  // Descartar fotos tomadas y purgarlas de MinIO
-  const handleDiscardPhotos = async () => {
-    if (!sessionToken) return;
-    if (!window.confirm('¿Deseas descartar y eliminar todas las fotos de inspección de esta sesión? Se borrarán de MinIO permanentemente.')) {
-      return;
-    }
-    try {
-      await discardSessionMutation({ variables: { sessionToken } });
-      if (onSessionTokenChange) {
-        onSessionTokenChange(null);
-      }
-      if (onPhotosCountChange) {
-        onPhotosCountChange(0);
-      }
-    } catch (err) {
-      console.error('Error al descartar sesión de fotos:', err);
+  // Escape de emergencia solo si el teléfono externo quedó sin batería o perdió conexión
+  const handleEmergencyCancelQrWait = () => {
+    if (window.confirm('¿El celular externo tuvo un inconveniente y deseas cerrar la espera del código QR? Las fotos que ya se hayan subido se conservarán en las tarjetas.')) {
+      setIsQrModalOpen(false);
     }
   };
 
@@ -318,13 +350,17 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
     try {
       const video = videoRef.current;
       const canvas = document.createElement('canvas');
-      canvas.width = video.videoWidth || 1280;
-      canvas.height = video.videoHeight || 720;
+      const rawW = video.videoWidth || 1280;
+      const rawH = video.videoHeight || 720;
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
+      canvas.width = Math.round(rawW * scale);
+      canvas.height = Math.round(rawH * scale);
       const ctx = canvas.getContext('2d');
       if (!ctx) throw new Error('No se pudo obtener el contexto 2D');
 
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const base64Data = canvas.toDataURL('image/webp', 0.85);
+      const base64Data = exportCanvasToCompressedDataUrl(canvas, 0.78);
 
       if (sessionToken) {
         await uploadSessionPhoto({
@@ -334,7 +370,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
             imageBase64: base64Data
           }
         });
-        await refetchSession();
+        await refetchSession({ token: sessionToken });
       } else if (ticketNumber) {
         await uploadDevicePhoto({
           variables: {
@@ -347,15 +383,17 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
       } else if (onSessionTokenChange) {
         const res = await createSessionMutation();
         const newToken = (res.data as any)?.createPhotoUploadSession?.token;
-        if (newToken) onSessionTokenChange(newToken);
-
-        await uploadSessionPhoto({
-          variables: {
-            sessionToken: newToken,
-            side: webcamSide,
-            imageBase64: base64Data
-          }
-        });
+        if (newToken) {
+          onSessionTokenChange(newToken);
+          await uploadSessionPhoto({
+            variables: {
+              sessionToken: newToken,
+              side: webcamSide,
+              imageBase64: base64Data
+            }
+          });
+          await refetchSession({ token: newToken });
+        }
       }
 
       setPhotoVersion(Date.now());
@@ -392,7 +430,14 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
     } else {
       // Si NO existe -> Iniciar carga o cámara
       if (readOnly) return;
-      handleOpenFileInput(sideKey);
+      selectedSideRef.current = sideKey;
+      if (isMobile) {
+        // En dispositivo móvil: abre directamente la cámara del teléfono
+        mobileCameraInputRef.current?.click();
+      } else {
+        // En PC: abre selector de archivos
+        handleOpenFileInput(sideKey);
+      }
     }
   };
 
@@ -404,7 +449,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
     setUploadingSide(sideKey);
 
     try {
-      const compressedBase64 = await compressImageToWebP(file, 1920, 0.82);
+      const compressedBase64 = await compressImageToWebP(file, 1600, 0.78);
 
       if (sessionToken) {
         await uploadSessionPhoto({
@@ -414,7 +459,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
             imageBase64: compressedBase64
           }
         });
-        await refetchSession();
+        await refetchSession({ token: sessionToken });
       } else if (ticketNumber) {
         await uploadDevicePhoto({
           variables: {
@@ -427,24 +472,41 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
       } else if (onSessionTokenChange) {
         const res = await createSessionMutation();
         const newToken = (res.data as any)?.createPhotoUploadSession?.token;
-        if (newToken) onSessionTokenChange(newToken);
-
-        await uploadSessionPhoto({
-          variables: {
-            sessionToken: newToken,
-            side: sideKey,
-            imageBase64: compressedBase64
-          }
-        });
+        if (newToken) {
+          onSessionTokenChange(newToken);
+          await uploadSessionPhoto({
+            variables: {
+              sessionToken: newToken,
+              side: sideKey,
+              imageBase64: compressedBase64
+            }
+          });
+          await refetchSession({ token: newToken });
+        }
       }
 
       setPhotoVersion(Date.now());
+
+      // Si la captura guiada en móvil está abierta, avanzar automáticamente al siguiente ángulo
+      const nextPendingIdx = INSPECTION_SIDES.findIndex(
+        (s, idx) => idx > mobileActiveSideIndex && !getPhotoForSide(s.key)
+      );
+      if (nextPendingIdx !== -1) {
+        setMobileActiveSideIndex(nextPendingIdx);
+      } else {
+        const anyPendingIdx = INSPECTION_SIDES.findIndex(s => !getPhotoForSide(s.key));
+        if (anyPendingIdx !== -1) {
+          setMobileActiveSideIndex(anyPendingIdx);
+        }
+      }
     } catch (err: any) {
       console.error('Error al subir imagen:', err);
       alert('Error al subir la imagen: ' + (err.message || 'Error desconocido'));
     } finally {
       setUploadingSide(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
+      if (mobileCameraInputRef.current) mobileCameraInputRef.current.value = '';
+      if (mobileGalleryInputRef.current) mobileGalleryInputRef.current.value = '';
     }
   };
 
@@ -461,11 +523,28 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
     document.body.removeChild(link);
   };
 
+  // Detección de dominio de producción vs desarrollo local
+  const isLocalhost = typeof window !== 'undefined' && (
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1' ||
+    window.location.hostname.startsWith('192.168.') ||
+    window.location.hostname.startsWith('10.') ||
+    window.location.hostname.startsWith('172.')
+  );
+
   const effectiveIp = customLanIp || detectedLanIp || '192.168.0.117';
   const effectivePort = typeof window !== 'undefined' && window.location.port ? `:${window.location.port}` : ':5173';
   const effectiveProtocol = typeof window !== 'undefined' && window.location.protocol ? window.location.protocol : 'http:';
+
+  // Si estamos en un dominio público o VPS con SSL (ej: phonefix-montero.duckdns.org), usar window.location.origin
+  const baseUrl = typeof window !== 'undefined'
+    ? (!isLocalhost
+        ? window.location.origin
+        : `${effectiveProtocol}//${effectiveIp}${effectivePort}`)
+    : '';
+
   const mobileCaptureUrl = sessionToken
-    ? `${effectiveProtocol}//${effectiveIp}${effectivePort}/captura-movil/${sessionToken}`
+    ? `${baseUrl}/captura-movil/${sessionToken}`
     : '';
 
   const handleCopyLink = () => {
@@ -481,6 +560,25 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
       {/* Input oculto para carga de archivos desde la PC */}
       <input
         ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={handleDesktopFileSelected}
+      />
+
+      {/* Input oculto para cámara directa en dispositivos móviles */}
+      <input
+        ref={mobileCameraInputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={handleDesktopFileSelected}
+      />
+
+      {/* Input oculto para galería en dispositivos móviles */}
+      <input
+        ref={mobileGalleryInputRef}
         type="file"
         accept="image/*"
         className="hidden"
@@ -507,48 +605,53 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
               </span>
             </h4>
             <p className="text-[11px] text-[#94A3B8]">
-              Haz clic en cualquier foto para <b>ampliarla</b>. Puedes tomar fotos con el celular o la cámara web.
+              {isMobile 
+                ? 'Toca cualquier recuadro para tomar la foto con la cámara de tu celular.' 
+                : 'Haz clic en cualquier foto para ampliarla. Puedes tomar fotos con el celular o la cámara web.'}
             </p>
           </div>
         </div>
 
         {!readOnly && (
           <div className="flex items-center gap-2 flex-wrap">
-            {/* Botón de Cámara Web de PC */}
-            <button
-              type="button"
-              onClick={() => handleOpenWebcam()}
-              className="px-3 py-2 rounded-xl bg-[#131926] hover:bg-[#1E293B] border border-cyan-500/30 text-cyan-300 hover:text-cyan-200 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 cursor-pointer shadow-sm"
-              title="Tomar fotografía directamente usando la cámara web de esta computadora"
-            >
-              <Camera size={14} className="text-cyan-400" />
-              <span>Usar Cámara de PC</span>
-            </button>
-
-            {/* Botón de QR Móvil */}
-            <button
-              type="button"
-              onClick={handleOpenQrModal}
-              disabled={creatingSession}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-cyan-950/40 transition active:scale-95 cursor-pointer disabled:opacity-50"
-              title="Vincular con tu teléfono celular mediante código QR"
-            >
-              <QrCode size={14} />
-              <span>{creatingSession ? 'Creando...' : 'Escanear con Celular (QR)'}</span>
-            </button>
-
-            {/* Botón Descartar Fotos (Solo si hay sesión activa con fotos tomadas) */}
-            {sessionToken && capturedCount > 0 && (
+            {isMobile ? (
+              /* En Celular / Móvil: Botón de Inspección Guiada con Cámara */
               <button
                 type="button"
-                onClick={handleDiscardPhotos}
-                disabled={discardingSession}
-                className="px-3 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 text-red-400 hover:text-red-300 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 cursor-pointer disabled:opacity-50 shadow-sm"
-                title="Descartar y eliminar permanentemente las fotos tomadas de MinIO"
+                onClick={() => setIsMobileGuidedModalOpen(true)}
+                className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-cyan-950/40 transition active:scale-95 cursor-pointer"
+                title="Tomar fotos de los 6 lados usando la cámara de este dispositivo"
               >
-                <Trash2 size={14} className={discardingSession ? 'animate-spin' : ''} />
-                <span>{discardingSession ? 'Descartando...' : 'Descartar Fotos'}</span>
+                <Camera size={14} />
+                <span>Tomar Fotos con Cámara</span>
               </button>
+            ) : (
+              /* En PC de escritorio: Cámara Web y Código QR para enlazar celular */
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleOpenWebcam()}
+                  className="px-3 py-2 rounded-xl bg-[#131926] hover:bg-[#1E293B] border border-cyan-500/30 text-cyan-300 hover:text-cyan-200 text-xs font-bold flex items-center gap-1.5 transition active:scale-95 cursor-pointer shadow-sm"
+                  title="Tomar fotografía directamente usando la cámara web de esta computadora"
+                >
+                  <Camera size={14} className="text-cyan-400" />
+                  <span>Usar Cámara de PC</span>
+                </button>
+
+                {/* Solo mostrar QR cuando estamos en Recepción con sesión (no en órdenes antiguas de Taller) */}
+                {!ticketNumber && (
+                  <button
+                    type="button"
+                    onClick={handleOpenQrModal}
+                    disabled={creatingSession || reopeningSession}
+                    className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md shadow-cyan-950/40 transition active:scale-95 cursor-pointer disabled:opacity-50"
+                    title="Vincular con cámara externa mediante código QR"
+                  >
+                    <QrCode size={14} />
+                    <span>{creatingSession || reopeningSession ? 'Activando...' : 'Cámara Externa (QR)'}</span>
+                  </button>
+                )}
+              </>
             )}
           </div>
         )}
@@ -645,31 +748,65 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
 
                       {!readOnly && (
                         <>
-                          {/* Botón Reemplazar por archivo */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOpenFileInput(side.key);
-                            }}
-                            className="p-1.5 rounded-lg bg-cyan-600/80 hover:bg-cyan-600 text-white border border-cyan-400/30 transition cursor-pointer"
-                            title="Reemplazar por archivo"
-                          >
-                            <Upload size={13} />
-                          </button>
+                          {isMobile ? (
+                            <>
+                              {/* Botón Reemplazar por Cámara de Teléfono */}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  selectedSideRef.current = side.key;
+                                  mobileCameraInputRef.current?.click();
+                                }}
+                                className="p-1.5 rounded-lg bg-cyan-600/80 hover:bg-cyan-600 text-white border border-cyan-400/30 transition cursor-pointer"
+                                title="Tomar nueva foto con la cámara"
+                              >
+                                <Camera size={13} />
+                              </button>
 
-                          {/* Botón Reemplazar por Webcam */}
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleOpenWebcam(side.key);
-                            }}
-                            className="p-1.5 rounded-lg bg-purple-600/80 hover:bg-purple-600 text-white border border-purple-400/30 transition cursor-pointer"
-                            title="Tomar con cámara web"
-                          >
-                            <Camera size={13} />
-                          </button>
+                              {/* Botón Reemplazar por Galería */}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  selectedSideRef.current = side.key;
+                                  mobileGalleryInputRef.current?.click();
+                                }}
+                                className="p-1.5 rounded-lg bg-emerald-600/80 hover:bg-emerald-600 text-white border border-emerald-400/30 transition cursor-pointer"
+                                title="Subir desde galería"
+                              >
+                                <Upload size={13} />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              {/* Botón Reemplazar por archivo */}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenFileInput(side.key);
+                                }}
+                                className="p-1.5 rounded-lg bg-cyan-600/80 hover:bg-cyan-600 text-white border border-cyan-400/30 transition cursor-pointer"
+                                title="Reemplazar por archivo"
+                              >
+                                <Upload size={13} />
+                              </button>
+
+                              {/* Botón Reemplazar por Webcam */}
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleOpenWebcam(side.key);
+                                }}
+                                className="p-1.5 rounded-lg bg-purple-600/80 hover:bg-purple-600 text-white border border-purple-400/30 transition cursor-pointer"
+                                title="Tomar con cámara web"
+                              >
+                                <Camera size={13} />
+                              </button>
+                            </>
+                          )}
                         </>
                       )}
                     </div>
@@ -744,17 +881,19 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
                   </p>
                 </div>
                 <div className="pt-2 flex items-center justify-center gap-2 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleCloseWebcam();
-                      handleOpenQrModal();
-                    }}
-                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-extrabold text-xs flex items-center gap-2 transition cursor-pointer"
-                  >
-                    <QrCode size={14} />
-                    <span>Usar Código QR Móvil</span>
-                  </button>
+                  {!ticketNumber && !isMobile && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleCloseWebcam();
+                        handleOpenQrModal();
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white font-extrabold text-xs flex items-center gap-2 transition cursor-pointer"
+                    >
+                      <QrCode size={14} />
+                      <span>Usar Código QR Móvil</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={handleCloseWebcam}
@@ -820,119 +959,125 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
       )}
 
       {/* ======================================================== */}
-      {/* MODAL QR CODE PARA CAPTURA MÓVIL                         */}
+      {/* MODAL QR BLOQUEANTE PARA CÁMARA EXTERNA                  */}
+      {/* (No se cierra hasta que el celular externo pulse Listo)  */}
       {/* ======================================================== */}
       {isQrModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl max-w-md w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95">
-            <button
-              type="button"
-              onClick={() => setIsQrModalOpen(false)}
-              className="absolute top-4 right-4 p-2 rounded-xl bg-gray-800/80 hover:bg-gray-700 text-gray-300 hover:text-white transition cursor-pointer"
-            >
-              <X size={16} />
-            </button>
-
-            <div className="text-center space-y-1 mb-5">
-              <div className="inline-flex p-3 rounded-2xl bg-cyan-500/10 text-cyan-400 mb-2 border border-cyan-500/20">
-                <Smartphone size={24} />
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="bg-[#0D121F] border border-[#00E5FF]/40 rounded-2xl max-w-md w-full p-6 shadow-2xl relative animate-in fade-in zoom-in-95 glow-cyan-subtle">
+            <div className="text-center space-y-1.5 mb-4">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 text-[11px] font-bold">
+                <Lock size={12} />
+                <span>Sincronización Activa{effectiveReservedTicket ? ` • #${effectiveReservedTicket}` : ''}</span>
               </div>
-              <h3 className="text-base font-extrabold text-white">Captura Remota con tu Teléfono</h3>
-              <p className="text-xs text-gray-400">
-                Apunta la cámara de tu celular al código QR para tomar las fotos directamente.
+              <h3 className="text-base font-extrabold text-white pt-1">Captura con Cámara Externa</h3>
+              <p className="text-xs text-gray-400 leading-relaxed">
+                Escanea el código QR con el celular auxiliar, toma las fotografías y presiona <b>"Listo, Enviar Fotos"</b> en el teléfono para cerrar esta ventana automáticamente.
               </p>
             </div>
 
-            {/* Ajuste Dinámico de IP de Red */}
-            <div className="mb-4 p-3 bg-[#131926] border border-[#1E293B] rounded-xl space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-gray-400 flex items-center gap-1.5 font-medium">
-                  <Wifi size={13} className="text-cyan-400" />
-                  <span>IP del Servidor en Red Local:</span>
-                </span>
-                {!isEditingIp && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIpInputVal(effectiveIp);
-                      setIsEditingIp(true);
-                    }}
-                    className="text-cyan-400 hover:text-cyan-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Edit3 size={11} />
-                    <span>Cambiar IP</span>
-                  </button>
+            {/* Ajuste Dinámico de IP de Red (Solo en red local) */}
+            {isLocalhost ? (
+              <div className="mb-4 p-3 bg-[#131926] border border-[#1E293B] rounded-xl space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-gray-400 flex items-center gap-1.5 font-medium">
+                    <Wifi size={13} className="text-cyan-400" />
+                    <span>IP del Servidor en Red Local:</span>
+                  </span>
+                  {!isEditingIp && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIpInputVal(effectiveIp);
+                        setIsEditingIp(true);
+                      }}
+                      className="text-cyan-400 hover:text-cyan-300 text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Edit3 size={11} />
+                      <span>Cambiar IP</span>
+                    </button>
+                  )}
+                </div>
+
+                {!isEditingIp ? (
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono text-xs font-bold text-emerald-400 bg-black/40 px-2 py-1 rounded border border-emerald-500/20">
+                      {effectiveIp}
+                    </span>
+                    {customLanIp && (
+                      <button
+                        type="button"
+                        onClick={handleResetIp}
+                        className="text-[10px] text-gray-400 hover:text-white flex items-center gap-1 cursor-pointer"
+                        title="Restablecer a IP detectada automáticamente"
+                      >
+                        <RotateCcw size={10} />
+                        <span>Auto</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="space-y-2 pt-1">
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={ipInputVal}
+                        onChange={e => setIpInputVal(e.target.value)}
+                        placeholder="Ej: 192.168.0.117"
+                        className="flex-1 px-2.5 py-1.5 bg-[#080B11] border border-cyan-500/40 rounded-lg text-white font-mono text-xs outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveCustomIp}
+                        className="px-2.5 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-black font-bold text-xs rounded-lg cursor-pointer"
+                      >
+                        Guardar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIsEditingIp(false)}
+                        className="px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs rounded-lg cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                    {availableIps.length > 0 && (
+                      <div className="pt-1 border-t border-gray-800">
+                        <span className="text-[10px] text-gray-400 block mb-1">IPs detectadas en esta máquina:</span>
+                        <div className="flex flex-wrap gap-1">
+                          {availableIps.map(item => (
+                            <button
+                              key={item.ip}
+                              type="button"
+                              onClick={() => {
+                                setIpInputVal(item.ip);
+                              }}
+                              className={`px-2 py-0.5 rounded text-[10px] font-mono cursor-pointer border ${
+                                item.isWifi 
+                                  ? 'bg-cyan-950/40 text-cyan-300 border-cyan-500/30' 
+                                  : 'bg-gray-800 text-gray-300 border-gray-700'
+                              }`}
+                            >
+                              {item.ip} ({item.name})
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
-
-              {!isEditingIp ? (
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs font-bold text-emerald-400 bg-black/40 px-2 py-1 rounded border border-emerald-500/20">
-                    {effectiveIp}
-                  </span>
-                  {customLanIp && (
-                    <button
-                      type="button"
-                      onClick={handleResetIp}
-                      className="text-[10px] text-gray-400 hover:text-white flex items-center gap-1 cursor-pointer"
-                      title="Restablecer a IP detectada automáticamente"
-                    >
-                      <RotateCcw size={10} />
-                      <span>Auto</span>
-                    </button>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-2 pt-1">
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={ipInputVal}
-                      onChange={e => setIpInputVal(e.target.value)}
-                      placeholder="Ej: 192.168.0.117"
-                      className="flex-1 px-2.5 py-1.5 bg-[#080B11] border border-cyan-500/40 rounded-lg text-white font-mono text-xs outline-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleSaveCustomIp}
-                      className="px-2.5 py-1.5 bg-cyan-500 hover:bg-cyan-400 text-black font-bold text-xs rounded-lg cursor-pointer"
-                    >
-                      Guardar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsEditingIp(false)}
-                      className="px-2 py-1.5 bg-gray-800 hover:bg-gray-700 text-gray-300 text-xs rounded-lg cursor-pointer"
-                    >
-                      Cancelar
-                    </button>
-                  </div>
-                  {availableIps.length > 0 && (
-                    <div className="pt-1 border-t border-gray-800">
-                      <span className="text-[10px] text-gray-400 block mb-1">IPs detectadas en esta máquina:</span>
-                      <div className="flex flex-wrap gap-1">
-                        {availableIps.map(item => (
-                          <button
-                            key={item.ip}
-                            type="button"
-                            onClick={() => {
-                              setIpInputVal(item.ip);
-                            }}
-                            className={`px-2 py-0.5 rounded text-[10px] font-mono cursor-pointer border ${
-                              item.isWifi 
-                                ? 'bg-cyan-950/40 text-cyan-300 border-cyan-500/30' 
-                                : 'bg-gray-800 text-gray-300 border-gray-700'
-                            }`}
-                          >
-                            {item.ip} ({item.name})
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+            ) : (
+              <div className="mb-4 p-2.5 bg-[#131926] border border-emerald-500/30 rounded-xl flex items-center justify-between text-xs">
+                <span className="text-gray-300 flex items-center gap-1.5 font-medium">
+                  <CheckCircle2 size={14} className="text-emerald-400" />
+                  <span>Servidor en la Nube con SSL:</span>
+                </span>
+                <span className="font-mono text-xs font-bold text-cyan-300 bg-black/40 px-2 py-0.5 rounded border border-cyan-500/20">
+                  {typeof window !== 'undefined' ? window.location.hostname : 'phonefix-montero.duckdns.org'}
+                </span>
+              </div>
+            )}
 
             {/* Código QR */}
             <div className="flex justify-center p-4 bg-white rounded-2xl shadow-xl w-fit mx-auto border-4 border-cyan-500/20">
@@ -951,20 +1096,42 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
               )}
             </div>
 
-            {/* Mensaje de ayuda Wi-Fi */}
+            {/* Mensaje de ayuda Wi-Fi / Internet */}
             <p className="text-[11px] text-gray-400 text-center mt-2.5">
-              💡 Tu celular debe estar conectado a la misma red Wi-Fi que esta computadora.
+              {isLocalhost 
+                ? '💡 Tu celular debe estar conectado a la misma red Wi-Fi que esta computadora.' 
+                : '💡 Puedes escanear este código QR con cualquier celular con acceso a internet.'}
             </p>
 
-            {/* Estado de sincronización en tiempo real */}
-            <div className="mt-5 p-3 rounded-xl bg-[#131926] border border-[#1E293B] flex items-center justify-between text-xs">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-                <span className="text-gray-300 font-medium">Sincronización en vivo:</span>
+            {/* Estado de sincronización en tiempo real de las 6 caras */}
+            <div className="mt-4 p-3 rounded-xl bg-[#131926] border border-[#1E293B] space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-cyan-400 animate-ping" />
+                  <span className="text-gray-200 font-semibold">Esperando al celular externo...</span>
+                </div>
+                <span className="font-bold text-emerald-400 font-mono">
+                  {capturedCount} de 6 fotos
+                </span>
               </div>
-              <span className="font-bold text-emerald-400 font-mono">
-                {capturedCount} de 6 fotos
-              </span>
+              <div className="grid grid-cols-3 gap-1 pt-1">
+                {INSPECTION_SIDES.map(side => {
+                  const hasSide = Boolean(getPhotoForSide(side.key));
+                  return (
+                    <span
+                      key={side.key}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-semibold flex items-center justify-between border ${
+                        hasSide
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                          : 'bg-[#0D121F] text-gray-500 border-gray-800'
+                      }`}
+                    >
+                      <span className="truncate">{side.shortLabel}</span>
+                      <span>{hasSide ? '✓' : '•'}</span>
+                    </span>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Copiar Enlace Directo */}
@@ -985,15 +1152,204 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
               </button>
             </div>
 
-            <div className="mt-5 pt-4 border-t border-[#1E293B] flex items-center justify-end">
+            <div className="mt-4 pt-3 border-t border-[#1E293B] flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-amber-300/90 font-medium">
+                Se cerrará solo al pulsar "Listo" en el celular
+              </span>
               <button
                 type="button"
-                onClick={() => setIsQrModalOpen(false)}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-extrabold text-xs transition cursor-pointer"
+                onClick={handleEmergencyCancelQrWait}
+                className="text-gray-400 hover:text-red-400 underline font-semibold transition cursor-pointer shrink-0"
+                title="Usar únicamente si el celular externo tuvo un fallo o se apagó"
               >
-                Listo, Continuar Recepción
+                Cancelar vínculo QR
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* MODAL DE INSPECCIÓN GUIADA PARA CELULAR / MÓVIL          */}
+      {/* ======================================================== */}
+      {isMobileGuidedModalOpen && (
+        <div className="fixed inset-0 z-50 bg-[#080B11]/98 backdrop-blur-md flex flex-col justify-between overflow-y-auto p-4 animate-in fade-in">
+          {/* Encabezado */}
+          <div className="flex items-center justify-between pb-3 border-b border-[#1E293B]">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 font-bold">
+                <Camera size={16} />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                  Inspección Fotográfica
+                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 font-mono">Móvil</span>
+                </h3>
+                <p className="text-[10px] text-gray-400">Captura de los 6 lados del equipo</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
+                capturedCount === 6 ? 'bg-emerald-500/20 text-emerald-400' : 'bg-cyan-500/20 text-cyan-300'
+              }`}>
+                {capturedCount}/6
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsMobileGuidedModalOpen(false)}
+                className="p-1.5 rounded-xl bg-gray-800 text-gray-300 hover:text-white transition cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+
+          {/* Barra de progreso */}
+          <div className="w-full bg-gray-900 h-1.5 rounded-full overflow-hidden my-3">
+            <div
+              className="bg-gradient-to-r from-cyan-500 to-emerald-400 h-full transition-all duration-300"
+              style={{ width: `${(capturedCount / 6) * 100}%` }}
+            />
+          </div>
+
+          {/* Tabs horizontales para los 6 lados */}
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-2 mb-3">
+            {INSPECTION_SIDES.map((side, idx) => {
+              const photo = getPhotoForSide(side.key);
+              const isActive = idx === mobileActiveSideIndex;
+              return (
+                <button
+                  key={side.key}
+                  type="button"
+                  onClick={() => setMobileActiveSideIndex(idx)}
+                  className={`shrink-0 px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1 border transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-cyan-500/20 border-cyan-500/60 text-cyan-200'
+                      : photo
+                      ? 'bg-[#0D121F] border-emerald-500/40 text-emerald-400'
+                      : 'bg-[#131926] border-gray-800 text-gray-400'
+                  }`}
+                >
+                  {photo ? <CheckCircle2 size={12} className="text-emerald-400" /> : <span className="w-1.5 h-1.5 rounded-full bg-gray-600" />}
+                  <span>{side.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Tarjeta del Lado Activo */}
+          {(() => {
+            const activeSide = INSPECTION_SIDES[mobileActiveSideIndex];
+            const activePhoto = getPhotoForSide(activeSide.key);
+            const isUploadingThis = uploadingSide === activeSide.key;
+
+            return (
+              <div className="flex-1 flex flex-col justify-between bg-[#0D121F] border border-[#1E293B] rounded-2xl p-4 shadow-xl mb-4">
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <div className="flex items-center gap-2">
+                      <span className="w-5 h-5 rounded-md bg-gray-800 text-gray-300 font-mono text-[10px] flex items-center justify-center">
+                        {mobileActiveSideIndex + 1}
+                      </span>
+                      <h4 className="font-bold text-sm text-white">{activeSide.label}</h4>
+                    </div>
+                    {activePhoto && (
+                      <span className="text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20 flex items-center gap-1">
+                        <CheckCircle2 size={11} /> Capturado
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-gray-400 leading-relaxed mb-3">
+                    {activeSide.description}
+                  </p>
+                </div>
+
+                {/* Visor o Placeholder de la Foto */}
+                <div className="relative aspect-video max-h-56 bg-black/40 rounded-xl overflow-hidden border border-gray-800 flex items-center justify-center mb-4">
+                  {isUploadingThis ? (
+                    <div className="flex flex-col items-center gap-2 text-cyan-400">
+                      <RefreshCw size={24} className="animate-spin" />
+                      <span className="text-xs font-semibold">Subiendo foto...</span>
+                    </div>
+                  ) : activePhoto ? (
+                    <img
+                      src={`${normalizeMediaUrl(activePhoto.publicUrl)}?v=${photoVersion}`}
+                      alt={activeSide.label}
+                      className="w-full h-full object-contain"
+                    />
+                  ) : (
+                    <div className="flex flex-col items-center gap-1.5 text-gray-500">
+                      <Smartphone size={32} className="opacity-40" />
+                      <span className="text-xs">Foto aún no capturada</span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Botones de Acción de Cámara Móvil */}
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    disabled={isUploadingThis}
+                    onClick={() => {
+                      selectedSideRef.current = activeSide.key;
+                      mobileCameraInputRef.current?.click();
+                    }}
+                    className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-emerald-500 hover:from-cyan-400 hover:to-emerald-400 active:scale-[0.99] text-black font-extrabold text-xs flex items-center justify-center gap-2 shadow-lg shadow-cyan-500/20 transition cursor-pointer"
+                  >
+                    <Camera size={16} />
+                    <span>{activePhoto ? 'Tomar Nueva Foto (Cámara)' : 'Tomar Foto con Cámara'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isUploadingThis}
+                    onClick={() => {
+                      selectedSideRef.current = activeSide.key;
+                      mobileGalleryInputRef.current?.click();
+                    }}
+                    className="w-full py-2 rounded-xl bg-[#131926] hover:bg-[#1E293B] border border-gray-700 text-gray-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Upload size={14} />
+                    <span>Subir desde Galería de Fotos</span>
+                  </button>
+                </div>
+
+                {/* Navegación Anterior / Siguiente */}
+                <div className="flex items-center justify-between pt-3 mt-3 border-t border-gray-800 text-xs">
+                  <button
+                    type="button"
+                    disabled={mobileActiveSideIndex === 0}
+                    onClick={() => setMobileActiveSideIndex(prev => Math.max(0, prev - 1))}
+                    className="px-3 py-1.5 rounded-lg bg-gray-800 text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed flex items-center gap-1"
+                  >
+                    <ChevronLeft size={14} />
+                    <span>Anterior</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={mobileActiveSideIndex === INSPECTION_SIDES.length - 1}
+                    onClick={() => setMobileActiveSideIndex(prev => Math.min(INSPECTION_SIDES.length - 1, prev + 1))}
+                    className="px-3 py-1.5 rounded-lg bg-gray-800 text-gray-300 disabled:opacity-30 disabled:cursor-not-allowed flex items-center gap-1"
+                  >
+                    <span>Siguiente</span>
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Botón de Cierre / Finalizar */}
+          <div className="pt-2">
+            <button
+              type="button"
+              onClick={() => setIsMobileGuidedModalOpen(false)}
+              className="w-full py-3 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white font-extrabold text-xs transition cursor-pointer"
+            >
+              Listo, Continuar Recepción ({capturedCount}/6 fotos)
+            </button>
           </div>
         </div>
       )}

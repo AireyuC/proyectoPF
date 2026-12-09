@@ -9,6 +9,7 @@ class DevicePhotoInline(admin.TabularInline):
 class RepairPartItemInline(admin.TabularInline):
     model = RepairPartItem
     extra = 1
+    readonly_fields = ('created_at',)
 
 @admin.register(Supplier)
 class SupplierAdmin(admin.ModelAdmin):
@@ -24,9 +25,9 @@ class DeviceAdmin(admin.ModelAdmin):
 
 @admin.register(PhotoUploadSession)
 class PhotoUploadSessionAdmin(admin.ModelAdmin):
-    list_display = ('token', 'status', 'created_by', 'expires_at', 'created_at')
+    list_display = ('token', 'reserved_ticket_number', 'status', 'created_by', 'expires_at', 'created_at')
     list_filter = ('status', 'created_at')
-    search_fields = ('token',)
+    search_fields = ('token', 'reserved_ticket_number')
     inlines = [DevicePhotoInline]
 
 @admin.register(DevicePhoto)

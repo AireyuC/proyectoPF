@@ -74,6 +74,7 @@ class RepairOrder(models.Model):
     technician_notes = models.TextField(blank=True, null=True, verbose_name="Diagnóstico técnico / Hallazgos de laboratorio")
     authorized_work = models.TextField(blank=True, null=True, verbose_name="Trabajo autorizado por el cliente")
     tech_observations = models.CharField(max_length=255, blank=True, null=True, verbose_name="Observaciones Técnicas (Ej: Transplante de EPROM)")
+    accessories_notes = models.TextField(blank=True, null=True, verbose_name="Accesorios Adquiridos / Incluidos")
 
     # Garantía (3 semanas por defecto si se repara, corre desde fecha de retiro)
     warranty = models.CharField(max_length=20, choices=WarrantyPeriod.choices, default=WarrantyPeriod.THREE_WEEKS, verbose_name="Garantía")
@@ -93,9 +94,11 @@ class RepairOrder(models.Model):
     deposit_refund_method = models.CharField(max_length=10, choices=[('EFECTIVO', 'Efectivo'), ('QR', 'QR / Banco')], default='EFECTIVO', verbose_name="Canal de Devolución de Seña")
     deposit_date = models.DateTimeField(blank=True, null=True, verbose_name="Fecha del Pago de Seña")
 
-    # Saldo Final (Al retirar)
-    final_payment_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Saldo Final Efectivo (Bs.)")
-    final_payment_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Saldo Final QR (Bs.)")
+    # Saldo Final (Al retirar) y Cambio / Vuelto Entregado por la Tienda
+    final_payment_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Saldo Final Efectivo Recibido (Bs.)")
+    final_payment_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Saldo Final QR Recibido (Bs.)")
+    change_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Cambio / Vuelto Entregado (Bs.)")
+    change_method = models.CharField(max_length=10, choices=[('EFECTIVO', 'Efectivo'), ('QR', 'QR / Banco')], default='EFECTIVO', verbose_name="Canal de Cambio Entregado")
 
     # Costos de Caja Chica y Ganancia Neta
     cost_cash_out = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Salida de Caja Chica / Costo Repuesto (Bs.)")
@@ -119,9 +122,9 @@ class RepairOrder(models.Model):
     # --- Referencias MinIO (S3 Keys) ---
     initial_photo_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Clave MinIO Foto Recepción")
     payment_qr_receipt_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Clave MinIO Comprobante QR")
-    invoice_pdf_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Clave MinIO Comprobante PDF")
-    invoice_number = models.CharField(max_length=50, blank=True, null=True, verbose_name="Nº de Factura / Comprobante")
-    invoice_generated_at = models.DateTimeField(blank=True, null=True, verbose_name="Fecha de Generación de Factura")
+    invoice_pdf_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Clave MinIO Recibo PDF")
+    invoice_number = models.CharField(max_length=50, blank=True, null=True, verbose_name="Nº de Recibo / Orden")
+    invoice_generated_at = models.DateTimeField(blank=True, null=True, verbose_name="Fecha de Generación de Recibo")
 
     delivery_promise_date = models.DateField(blank=True, null=True, verbose_name="Fecha prometida de entrega")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Ingreso")
@@ -134,8 +137,8 @@ class RepairOrder(models.Model):
 
     @property
     def total_collected(self):
-        """Total efectivamente pagado por el cliente"""
-        return (self.deposit_cash + self.deposit_qr + self.final_payment_cash + self.final_payment_qr) - self.deposit_refunded
+        """Total neto efectivamente pagado por el cliente (descontando devoluciones y cambio entregado)"""
+        return (self.deposit_cash + self.deposit_qr + self.final_payment_cash + self.final_payment_qr) - self.deposit_refunded - self.change_amount
 
     @property
     def remaining_balance(self):
@@ -154,7 +157,7 @@ class RepairOrder(models.Model):
         
         # Calcular garantía si fue reparado con éxito
         if self.status == self.Status.ENTREGADO_REPARADO and self.warranty != self.WarrantyPeriod.NO_WARRANTY:
-            delivery_date = self.delivered_at.date()
+            delivery_date = timezone.localdate(self.delivered_at)
             if self.warranty == self.WarrantyPeriod.THREE_WEEKS:
                 self.warranty_expires_at = delivery_date + timedelta(weeks=3)
             elif self.warranty == self.WarrantyPeriod.TWO_WEEKS:
@@ -184,6 +187,8 @@ class RepairPartItem(models.Model):
     supplier = models.ForeignKey(Supplier, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Proveedor Externo")
     payment_method = models.CharField(max_length=10, choices=[('EFECTIVO', 'Efectivo (Caja Chica)'), ('QR', 'Transferencia / QR')], default='EFECTIVO', verbose_name="Canal de Egreso / Pago")
     is_paid = models.BooleanField(default=False, verbose_name="¿Ya se pagó al proveedor?")
+    adds_to_total = models.BooleanField(default=False, verbose_name="¿Suma al total a cobrar al cliente?")
+    created_at = models.DateTimeField(default=timezone.now, verbose_name="Fecha de Registro / Compra")
 
     class Meta:
         verbose_name = "Repuesto Imputado"
@@ -195,10 +200,19 @@ class RepairPartItem(models.Model):
 class PhotoUploadSession(models.Model):
     class Status(models.TextChoices):
         PENDIENTE = 'PENDIENTE', 'Pendiente'
+        LISTO_RECEPCION = 'LISTO_RECEPCION', 'Fotos Listas para Recepción'
         COMPLETO = 'COMPLETO', 'Completo'
         EXPIRADO = 'EXPIRADO', 'Expirado'
 
     token = models.CharField(max_length=64, unique=True, db_index=True, verbose_name="Token de Sesión Móvil")
+    reserved_ticket_number = models.CharField(
+        max_length=20,
+        unique=True,
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name="Nº de Ticket Reservado"
+    )
     created_by = models.ForeignKey('staff.User', on_delete=models.SET_NULL, null=True, blank=True, verbose_name="Iniciado por")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDIENTE, verbose_name="Estado de Sesión")
     expires_at = models.DateTimeField(verbose_name="Fecha/Hora de Expiración")

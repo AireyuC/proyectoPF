@@ -25,6 +25,7 @@ export const GET_CLIENTS = gql`
       ci
       phonePrimary
       phoneReference
+      address
       email
       isVip
       notes
@@ -43,6 +44,7 @@ export const CREATE_CLIENT = gql`
       phonePrimary
       ci
       phoneReference
+      address
       email
       isVip
       repairsCount
@@ -120,6 +122,7 @@ export const GET_REPAIR_ORDERS = gql`
       technicianNotes
       authorizedWork
       techObservations
+      accessoriesNotes
       status
       statusDisplay
       warranty
@@ -132,6 +135,8 @@ export const GET_REPAIR_ORDERS = gql`
       depositDate
       finalPaymentCash
       finalPaymentQr
+      changeAmount
+      changeMethod
       totalCollected
       remainingBalance
       costCashOut
@@ -155,7 +160,10 @@ export const GET_REPAIR_ORDERS = gql`
         cost
         price
         isPaid
+        addsToTotal
+        paymentMethod
         supplierName
+        createdAt
       }
       photos {
         id
@@ -191,6 +199,7 @@ export const GET_REPAIR_ORDER = gql`
       technicianNotes
       authorizedWork
       techObservations
+      accessoriesNotes
       status
       statusDisplay
       warranty
@@ -203,6 +212,8 @@ export const GET_REPAIR_ORDER = gql`
       depositDate
       finalPaymentCash
       finalPaymentQr
+      changeAmount
+      changeMethod
       totalCollected
       remainingBalance
       costCashOut
@@ -226,7 +237,10 @@ export const GET_REPAIR_ORDER = gql`
         cost
         price
         isPaid
+        addsToTotal
+        paymentMethod
         supplierName
+        createdAt
       }
       photos {
         id
@@ -254,6 +268,9 @@ export const CREATE_REPAIR_ORDER = gql`
       totalCollected
       remainingBalance
       warranty
+      accessoriesNotes
+      invoiceNumber
+      invoicePdfUrl
     }
   }
 `;
@@ -265,6 +282,7 @@ export const UPDATE_REPAIR_STATUS = gql`
     $technicianNotes: String
     $authorizedWork: String
     $techObservations: String
+    $accessoriesNotes: String
   ) {
     updateRepairStatus(
       ticketNumber: $ticketNumber
@@ -272,6 +290,7 @@ export const UPDATE_REPAIR_STATUS = gql`
       technicianNotes: $technicianNotes
       authorizedWork: $authorizedWork
       techObservations: $techObservations
+      accessoriesNotes: $accessoriesNotes
     ) {
       id
       ticketNumber
@@ -280,6 +299,7 @@ export const UPDATE_REPAIR_STATUS = gql`
       technicianNotes
       authorizedWork
       techObservations
+      accessoriesNotes
     }
   }
 `;
@@ -292,8 +312,35 @@ export const ADD_REPAIR_PART = gql`
       sourceType
       cost
       price
+      addsToTotal
       paymentMethod
       supplierName
+      createdAt
+    }
+  }
+`;
+
+export const REMOVE_REPAIR_PART = gql`
+  mutation RemoveRepairPart($partId: Int!) {
+    removeRepairPart(partId: $partId) {
+      id
+      ticketNumber
+      estimatedTotal
+      remainingBalance
+      costCashOut
+      profit
+      parts {
+        id
+        name
+        sourceType
+        cost
+        price
+        isPaid
+        addsToTotal
+        paymentMethod
+        supplierName
+        createdAt
+      }
     }
   }
 `;
@@ -306,6 +353,9 @@ export const DELIVER_REPAIR_ORDER = gql`
     $isFixed: Boolean!
     $warranty: String
     $warrantyCustomNotes: String
+    $accessoriesNotes: String
+    $changeAmount: Float
+    $changeMethod: String
   ) {
     deliverRepairOrder(
       ticketNumber: $ticketNumber
@@ -314,6 +364,9 @@ export const DELIVER_REPAIR_ORDER = gql`
       isFixed: $isFixed
       warranty: $warranty
       warrantyCustomNotes: $warrantyCustomNotes
+      accessoriesNotes: $accessoriesNotes
+      changeAmount: $changeAmount
+      changeMethod: $changeMethod
     ) {
       id
       ticketNumber
@@ -321,10 +374,17 @@ export const DELIVER_REPAIR_ORDER = gql`
       statusDisplay
       warranty
       warrantyExpiresAt
+      finalPaymentCash
+      finalPaymentQr
+      changeAmount
+      changeMethod
       totalCollected
       remainingBalance
       profit
       deliveredAt
+      accessoriesNotes
+      invoiceNumber
+      invoicePdfUrl
     }
   }
 `;
@@ -338,6 +398,8 @@ export const REFUND_REPAIR_DEPOSIT = gql`
       depositRefunded
       depositRefundMethod
       totalCollected
+      invoiceNumber
+      invoicePdfUrl
     }
   }
 `;
@@ -411,6 +473,7 @@ export const UPDATE_REPAIR_QUOTE = gql`
     $technicianNotes: String
     $authorizedWork: String
     $techObservations: String
+    $accessoriesNotes: String
     $deliveryPromiseDate: String
     $status: String
   ) {
@@ -420,6 +483,7 @@ export const UPDATE_REPAIR_QUOTE = gql`
       technicianNotes: $technicianNotes
       authorizedWork: $authorizedWork
       techObservations: $techObservations
+      accessoriesNotes: $accessoriesNotes
       deliveryPromiseDate: $deliveryPromiseDate
       status: $status
     ) {
@@ -432,6 +496,7 @@ export const UPDATE_REPAIR_QUOTE = gql`
       technicianNotes
       authorizedWork
       techObservations
+      accessoriesNotes
       deliveryPromiseDate
     }
   }
@@ -527,16 +592,24 @@ export const CREATE_SALE = gql`
 `;
 
 export const GET_DRAWER_SUMMARY = gql`
-  query GetDrawerSummary($initialCash: Float) {
-    activeDrawerSummary(initialCash: $initialCash) {
+  query GetDrawerSummary($initialCash: Float, $initialQr: Float) {
+    activeDrawerSummary(initialCash: $initialCash, initialQr: $initialQr) {
       date
       initialCash
+      initialQr
       todaySalesCash
       todaySalesQr
       todayRepairsCash
       todayRepairsQr
       todayExpensesCash
+      todayExpensesQr
+      todayMovementsExpensesCash
+      todayMovementsExpensesQr
+      todayTransferQrToCash
+      todayTransferCashToQr
       todayRefundsCash
+      todayRefundsQr
+      todayChangeQr
       expectedDrawerCash
       expectedBankQr
     }
@@ -569,7 +642,11 @@ export const GET_CASH_CLOSES = gql`
       repairsCash
       repairsQr
       expensesCash
+      manualExpensesCash
+      expensesQr
       depositRefundsCash
+      depositRefundsQr
+      changeQrOut
       expectedCash
       actualCash
       difference
@@ -588,6 +665,7 @@ export const GET_CURRENT_CASH_SESSION = gql`
       openedAt
       openedByName
       initialCash
+      initialQr
       notes
       closedAt
       closedByName
@@ -597,32 +675,54 @@ export const GET_CURRENT_CASH_SESSION = gql`
       repairsCash
       repairsQr
       expensesCash
+      manualExpensesCash
+      expensesQr
+      manualExpensesQr
       depositRefundsCash
+      depositRefundsQr
+      changeQrOut
       expectedCash
       actualCash
       difference
       expectedQrTotal
+      actualQr
+      differenceQr
       receiptMinioKey
     }
   }
 `;
 
 export const OPEN_CASH_SESSION = gql`
-  mutation OpenCashSession($initialCash: Float!, $notes: String) {
-    openCashSession(initialCash: $initialCash, notes: $notes) {
+  mutation OpenCashSession($initialCash: Float!, $initialQr: Float, $notes: String) {
+    openCashSession(initialCash: $initialCash, initialQr: $initialQr, notes: $notes) {
       id
       status
       openedAt
       openedByName
       initialCash
+      initialQr
       notes
     }
   }
 `;
 
 export const CLOSE_CASH_SESSION = gql`
-  mutation CloseCashSession($actualCash: Float!, $expensesCash: Float, $closeNotes: String, $receiptMinioKey: String) {
-    closeCashSession(actualCash: $actualCash, expensesCash: $expensesCash, closeNotes: $closeNotes, receiptMinioKey: $receiptMinioKey) {
+  mutation CloseCashSession(
+    $actualCash: Float!
+    $expensesCash: Float
+    $actualQr: Float
+    $expensesQr: Float
+    $closeNotes: String
+    $receiptMinioKey: String
+  ) {
+    closeCashSession(
+      actualCash: $actualCash
+      expensesCash: $expensesCash
+      actualQr: $actualQr
+      expensesQr: $expensesQr
+      closeNotes: $closeNotes
+      receiptMinioKey: $receiptMinioKey
+    ) {
       id
       status
       openedAt
@@ -630,10 +730,15 @@ export const CLOSE_CASH_SESSION = gql`
       closedByName
       closeNotes
       initialCash
+      initialQr
+      manualExpensesCash
+      manualExpensesQr
       expectedCash
       actualCash
       difference
       expectedQrTotal
+      actualQr
+      differenceQr
     }
   }
 `;
@@ -646,6 +751,7 @@ export const GET_CASH_SESSIONS = gql`
       openedAt
       openedByName
       initialCash
+      initialQr
       notes
       closedAt
       closedByName
@@ -655,12 +761,65 @@ export const GET_CASH_SESSIONS = gql`
       repairsCash
       repairsQr
       expensesCash
+      manualExpensesCash
+      expensesQr
+      manualExpensesQr
       depositRefundsCash
+      depositRefundsQr
+      changeQrOut
       expectedCash
       actualCash
       difference
       expectedQrTotal
+      actualQr
+      differenceQr
     }
+  }
+`;
+
+export const GET_CASH_MOVEMENTS = gql`
+  query GetCashMovements($sessionId: Int) {
+    cashMovements(sessionId: $sessionId) {
+      id
+      cashSessionId
+      movementType
+      paymentMethod
+      amount
+      description
+      createdByName
+      createdAt
+    }
+  }
+`;
+
+export const CREATE_CASH_MOVEMENT = gql`
+  mutation CreateCashMovement(
+    $movementType: String!
+    $amount: Float!
+    $description: String!
+    $paymentMethod: String
+  ) {
+    createCashMovement(
+      movementType: $movementType
+      amount: $amount
+      description: $description
+      paymentMethod: $paymentMethod
+    ) {
+      id
+      cashSessionId
+      movementType
+      paymentMethod
+      amount
+      description
+      createdByName
+      createdAt
+    }
+  }
+`;
+
+export const DELETE_CASH_MOVEMENT = gql`
+  mutation DeleteCashMovement($movementId: Int!) {
+    deleteCashMovement(movementId: $movementId)
   }
 `;
 
@@ -767,6 +926,8 @@ export const GET_PHOTO_UPLOAD_SESSION = gql`
   query GetPhotoUploadSession($token: String!) {
     photoUploadSession(token: $token) {
       token
+      reservedTicketNumber
+      createdByName
       status
       isExpired
       expiresAt
@@ -787,6 +948,8 @@ export const CREATE_PHOTO_UPLOAD_SESSION = gql`
   mutation CreatePhotoUploadSession {
     createPhotoUploadSession {
       token
+      reservedTicketNumber
+      createdByName
       status
       isExpired
       expiresAt
@@ -799,6 +962,30 @@ export const CREATE_PHOTO_UPLOAD_SESSION = gql`
         fileName
         format
       }
+    }
+  }
+`;
+
+export const REOPEN_PHOTO_UPLOAD_SESSION = gql`
+  mutation ReopenPhotoUploadSession($sessionToken: String!) {
+    reopenPhotoUploadSession(sessionToken: $sessionToken) {
+      token
+      reservedTicketNumber
+      status
+      isExpired
+      expiresAt
+    }
+  }
+`;
+
+export const FINISH_PHOTO_UPLOAD_SESSION = gql`
+  mutation FinishPhotoUploadSession($sessionToken: String!) {
+    finishPhotoUploadSession(sessionToken: $sessionToken) {
+      token
+      reservedTicketNumber
+      status
+      isExpired
+      expiresAt
     }
   }
 `;
