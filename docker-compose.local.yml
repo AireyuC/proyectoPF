@@ -1,0 +1,47 @@
+# ==============================================================================
+# PHONEFIX - OVERRIDE PARA DESARROLLO LOCAL / OFFLINE (Windows / Docker Desktop)
+# ==============================================================================
+# Uso:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
+#
+# Ventajas:
+#   - NO modifica ni borra docker-compose.yml ni Caddyfile de producción.
+#   - Desactiva Caddy/SSL (evita choque de puertos 80/443 y funciona 100% offline).
+#   - Expone puertos en toda la red local (localhost + celular en el mismo Wi-Fi).
+#   - Usa volúmenes separados para no mezclar datos locales con producción.
+# ==============================================================================
+
+services:
+  db_pfix:
+    ports: !override
+      - "${DB_PORT:-5432}:5432"
+    volumes: !override
+      - postgres_data_local:/var/lib/postgresql/data
+
+  minio_pfix:
+    ports: !override
+      - "9000:9000"
+      - "9001:9001"
+    volumes: !override
+      - minio_data_local:/data
+
+  backend_pfix:
+    # En local no ejecutamos makemigrations automático al arrancar para evitar migraciones fantasma
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py runserver 0.0.0.0:8000"
+    ports: !override
+      - "8000:8000"
+
+  frontend_pfix:
+    ports: !override
+      - "5173:5173"
+
+  caddy_pfix:
+    # Deshabilitado en local (solo se activa en VPS usando docker-compose.yml sin este override)
+    profiles:
+      - prod-only
+
+volumes:
+  postgres_data_local:
+  minio_data_local:
