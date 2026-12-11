@@ -679,6 +679,8 @@ class WorkshopMutation:
         if status in [RepairOrder.Status.DIAGNOSTICO, RepairOrder.Status.ESPERA_CLIENTE]:
             order.diagnosed_by = user
         elif status in [RepairOrder.Status.EN_PROCESO, RepairOrder.Status.REPARADO_ESPERA, RepairOrder.Status.NO_REPARABLE_ESPERA]:
+            if not order.diagnosed_by_id:
+                order.diagnosed_by = user
             order.repaired_by = user
 
         order.save()
@@ -1010,6 +1012,8 @@ class WorkshopMutation:
             if status in [RepairOrder.Status.DIAGNOSTICO, RepairOrder.Status.ESPERA_CLIENTE]:
                 order.diagnosed_by = user
             elif status in [RepairOrder.Status.EN_PROCESO, RepairOrder.Status.REPARADO_ESPERA, RepairOrder.Status.NO_REPARABLE_ESPERA]:
+                if not order.diagnosed_by_id:
+                    order.diagnosed_by = user
                 order.repaired_by = user
         order.save()
         return RepairOrderType.from_model(order)
