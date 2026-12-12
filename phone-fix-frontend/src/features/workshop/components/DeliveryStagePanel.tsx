@@ -5,10 +5,14 @@ import {
   FileText,
   Lock,
   Printer,
+  ShoppingCart,
+  Trash2,
   XCircle
 } from 'lucide-react';
 import { formatMoney } from '../../../utils/format';
 import { normalizeMediaUrl } from '../../../utils/network';
+
+export type DeliveryPaymentChannel = 'EFECTIVO' | 'QR' | 'AMBOS' | null;
 
 interface DeliveryStagePanelProps {
   order: any;
@@ -17,6 +21,8 @@ interface DeliveryStagePanelProps {
   extraAddedToTotal: number;
   unpaidExternalParts: any[];
   unpaidExternalTotal: number;
+  paymentChannel: DeliveryPaymentChannel;
+  onSelectPaymentChannel: (ch: 'EFECTIVO' | 'QR' | 'AMBOS') => void;
   finalCash: number | '';
   setFinalCash: (v: number | '') => void;
   finalQr: number | '';
@@ -32,8 +38,6 @@ interface DeliveryStagePanelProps {
   setWarrantyChoice: (v: string) => void;
   warrantyNotes: string;
   setWarrantyNotes: (v: string) => void;
-  accessoriesNotes: string;
-  setAccessoriesNotes: (v: string) => void;
   refundCash: number | '';
   setRefundCash: (v: number | '') => void;
   refundMethod: 'EFECTIVO' | 'QR';
@@ -41,7 +45,10 @@ interface DeliveryStagePanelProps {
   refundReason: string;
   setRefundReason: (v: string) => void;
   generatingInvoice: boolean;
+  removingPart: boolean;
   onGenerateInvoice: () => void;
+  onOpenQuickAccessory: () => void;
+  onRemovePart: (part: any) => void;
   onDeliver: (isFixed: boolean) => void;
   onRefund: () => void;
   onClose: () => void;
@@ -54,6 +61,8 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
   extraAddedToTotal,
   unpaidExternalParts,
   unpaidExternalTotal,
+  paymentChannel,
+  onSelectPaymentChannel,
   finalCash,
   setFinalCash,
   finalQr,
@@ -69,8 +78,6 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
   setWarrantyChoice,
   warrantyNotes,
   setWarrantyNotes,
-  accessoriesNotes,
-  setAccessoriesNotes,
   refundCash,
   setRefundCash,
   refundMethod,
@@ -78,7 +85,10 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
   refundReason,
   setRefundReason,
   generatingInvoice,
+  removingPart,
   onGenerateInvoice,
+  onOpenQuickAccessory,
+  onRemovePart,
   onDeliver,
   onRefund,
   onClose,
@@ -88,6 +98,9 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
       ? 'REFUND'
       : 'PAY';
   const [subMode, setSubMode] = useState<'PAY' | 'REFUND'>(defaultMode);
+
+  const extraAccessories: any[] = (order.parts || []).filter((p: any) => Boolean(p.addsToTotal));
+  const needsPaymentMethodSelection = pendingBalance > 0 && paymentChannel === null;
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -99,19 +112,19 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
             <strong className="text-sm font-mono text-white">{formatMoney(order.estimatedTotal)}</strong>
             {extraAddedToTotal > 0 && (
               <span className="block text-[10px] text-cyan-300">
-                +{formatMoney(extraAddedToTotal)} en extras
+                +{formatMoney(extraAddedToTotal)} en accesorios
               </span>
             )}
           </div>
           <div>
-            <span className="block text-[10px] uppercase font-bold text-[#64748B]">Seña Pagada</span>
+            <span className="block text-[10px] uppercase font-bold text-[#64748B]">Adelanto Pagado</span>
             <strong className="text-sm font-mono text-emerald-400">
               {formatMoney((order.depositCash || 0) + (order.depositQr || 0))}
             </strong>
           </div>
           <div>
             <span className="block text-[10px] uppercase font-bold text-[#64748B]">
-              {isOrderClosed ? 'Total Neto Cobrado' : 'Saldo Pendiente'}
+              {isOrderClosed ? 'Total Neto Cobrado' : 'Saldo a Cobrar'}
             </span>
             <strong className="text-base font-mono text-[#00E5FF]">
               {formatMoney(isOrderClosed ? order.totalCollected : order.remainingBalance)}
@@ -204,7 +217,7 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
             </div>
           </div>
         ) : (
-          /* MODO ACTIVO: COBRO Y ENTREGA O DEVOLUCIÓN DE SEÑA */
+          /* MODO ACTIVO */
           <div className="space-y-4">
             {unpaidExternalParts.length > 0 && (
               <div className="px-3.5 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-200 flex items-center gap-2">
@@ -224,179 +237,281 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
               </div>
             )}
 
-            {/* Toggle limpio (en vez de 2 formularios gigantes lado a lado) */}
-            <div className="inline-flex p-1 rounded-xl bg-[#080B11] border border-[#1E293B]">
-              <button
-                type="button"
-                onClick={() => setSubMode('PAY')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                  subMode === 'PAY'
-                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <CheckCircle size={13} /> Cobro y Entrega Conforme
-              </button>
-              <button
-                type="button"
-                onClick={() => setSubMode('REFUND')}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
-                  subMode === 'REFUND'
-                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <XCircle size={13} /> Devolver Equipo y Seña
-              </button>
+            {/* Toggle Cobro vs Devolución + Botón Añadir Producto/Accesorio al Ticket */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex p-1 rounded-xl bg-[#080B11] border border-[#1E293B]">
+                <button
+                  type="button"
+                  onClick={() => setSubMode('PAY')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                    subMode === 'PAY'
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <CheckCircle size={13} /> Cobro y Entrega
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubMode('REFUND')}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                    subMode === 'REFUND'
+                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <XCircle size={13} /> Devolver Equipo y Seña
+                </button>
+              </div>
+
+              {subMode === 'PAY' && (
+                <button
+                  type="button"
+                  onClick={onOpenQuickAccessory}
+                  className="px-3.5 py-2 rounded-xl bg-[#00E5FF]/15 hover:bg-[#00E5FF]/25 border border-[#00E5FF]/40 text-[#00E5FF] font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                >
+                  <ShoppingCart size={14} /> + Añadir Accesorio / Producto
+                </button>
+              )}
             </div>
 
             {subMode === 'PAY' ? (
               <div className="space-y-4">
-                {/* Montos Recibidos */}
-                <div className="pb-4 border-b border-[#1E293B]/60 grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-bold text-[#94A3B8] text-[11px] mb-1.5">
-                      {hasChange ? 'Efectivo Recibido (Bs.)' : 'Saldo Efectivo (Bs.)'}
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      value={finalCash}
-                      onFocus={(e) => e.target.select()}
-                      onChange={(e) => setFinalCash(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                      className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white font-mono font-bold outline-none"
-                      placeholder="0.00"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-bold text-[#94A3B8] text-[11px] mb-1.5">
-                      {hasChange ? 'QR / Banco Recibido (Bs.)' : 'Saldo QR / Banco (Bs.)'}
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      value={finalQr}
-                      onFocus={(e) => e.target.select()}
-                      onChange={(e) => setFinalQr(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                      className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white font-mono font-bold outline-none"
-                      placeholder="0.00"
-                    />
-                  </div>
-                </div>
-
-                {/* Switch Dar Cambio / Vuelto */}
-                <div className="pb-4 border-b border-[#1E293B]/60 space-y-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="font-bold text-white">Dar Cambio / Vuelto al Cliente</p>
-                      <p className="text-[11px] text-[#64748B]">
-                        Actívalo si el cliente paga con billete mayor y entregas cambio en Efectivo o por QR.
-                      </p>
+                {/* Accesorios / Extras añadidos al ticket (si existen) */}
+                {extraAccessories.length > 0 && (
+                  <div className="pb-3.5 border-b border-[#1E293B]/60 space-y-1.5">
+                    <span className="block text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                      Accesorios / Productos añadidos al Ticket (salen en el Recibo PDF)
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {extraAccessories.map((acc: any) => (
+                        <span
+                          key={acc.id}
+                          className="px-2.5 py-1 rounded-lg bg-[#00E5FF]/10 border border-[#00E5FF]/35 text-cyan-200 text-[11px] font-semibold inline-flex items-center gap-2"
+                        >
+                          <span>{acc.name}</span>
+                          <strong className="font-mono text-[#00E5FF]">{formatMoney(acc.price)}</strong>
+                          <button
+                            type="button"
+                            disabled={removingPart}
+                            onClick={() => onRemovePart(acc)}
+                            className="text-slate-400 hover:text-rose-400 cursor-pointer"
+                            title="Quitar accesorio"
+                          >
+                            <Trash2 size={11} />
+                          </button>
+                        </span>
+                      ))}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = !hasChange;
-                        setHasChange(next);
-                        if (!next) {
-                          setFinalCash(order.remainingBalance || 0);
-                          setFinalQr(0);
-                          setChangeMethod('EFECTIVO');
-                        }
-                      }}
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                        hasChange ? 'bg-[#00E5FF]' : 'bg-[#334155]'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                          hasChange ? 'translate-x-6' : 'translate-x-1'
+                  </div>
+                )}
+
+                {/* MÉTODO DE COBRO (DESELECCIONADO EN PRIMERA VISTA) */}
+                {pendingBalance > 0 ? (
+                  <div className="pb-4 border-b border-[#1E293B]/60 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <label className="font-bold text-[#94A3B8] text-[11px] uppercase tracking-wider">
+                        Método de Cobro del Saldo ({formatMoney(pendingBalance)}) *
+                      </label>
+                      {paymentChannel === null && (
+                        <span className="text-[10px] text-amber-300 font-bold">
+                          Selecciona una opción
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onSelectPaymentChannel('EFECTIVO')}
+                        className={`py-2.5 px-3 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
+                          paymentChannel === 'EFECTIVO'
+                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 shadow-md shadow-emerald-500/10'
+                            : 'bg-[#080B11] border-[#1E293B] text-slate-300 hover:border-slate-500'
                         }`}
-                      />
-                    </button>
-                  </div>
-
-                  {hasChange && (
-                    <div className="space-y-2.5 pt-1">
-                      <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#080B11] border border-cyan-500/30">
-                        <span className="text-[#94A3B8]">
-                          Recibido: {formatMoney(totalHandedByClient)} • Saldo: {formatMoney(pendingBalance)}
-                        </span>
-                        <span className="font-mono font-extrabold text-[#00E5FF] text-sm">
-                          Cambio: {formatMoney(computedChange)}
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setChangeMethod('EFECTIVO')}
-                          className={`py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            changeMethod === 'EFECTIVO'
-                              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                              : 'bg-[#080B11] text-slate-400 border-[#1E293B]'
-                          }`}
-                        >
-                          💵 Cambio en Efectivo
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setChangeMethod('QR')}
-                          className={`py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                            changeMethod === 'QR'
-                              ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
-                              : 'bg-[#080B11] text-slate-400 border-[#1E293B]'
-                          }`}
-                        >
-                          📱 Cambio por QR / Banco
-                        </button>
-                      </div>
+                      >
+                        💵 Efectivo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectPaymentChannel('QR')}
+                        className={`py-2.5 px-3 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
+                          paymentChannel === 'QR'
+                            ? 'bg-cyan-500/20 border-[#00E5FF] text-[#00E5FF] shadow-md shadow-cyan-500/10'
+                            : 'bg-[#080B11] border-[#1E293B] text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        📱 QR / Banco
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSelectPaymentChannel('AMBOS')}
+                        className={`py-2.5 px-3 rounded-xl border text-xs font-extrabold transition cursor-pointer ${
+                          paymentChannel === 'AMBOS'
+                            ? 'bg-blue-500/20 border-blue-400 text-blue-300 shadow-md shadow-blue-500/10'
+                            : 'bg-[#080B11] border-[#1E293B] text-slate-300 hover:border-slate-500'
+                        }`}
+                      >
+                        💵+📱 Ambos
+                      </button>
                     </div>
-                  )}
-                </div>
 
-                {/* Garantía y Accesorios para el Recibo */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block font-bold text-[#94A3B8] text-[11px] mb-1.5">
-                      Garantía Otorgada
-                    </label>
-                    <select
-                      value={warrantyChoice}
-                      onChange={(e) => setWarrantyChoice(e.target.value)}
-                      className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white outline-none"
-                    >
-                      <option value="3_SEMANAS">3 Semanas (Estándar)</option>
-                      <option value="2_SEMANAS">2 Semanas</option>
-                      <option value="1_MES">1 Mes</option>
-                      <option value="3_MESES">3 Meses (OLED / Original)</option>
-                      <option value="SIN_GARANTIA">Sin Garantía</option>
-                      <option value="PERSONALIZADO">Personalizada</option>
-                    </select>
-                    {warrantyChoice === 'PERSONALIZADO' && (
-                      <input
-                        type="text"
-                        value={warrantyNotes}
-                        onChange={(e) => setWarrantyNotes(e.target.value)}
-                        placeholder="Especificar plazo o condición..."
-                        className="w-full mt-2 px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white outline-none"
-                      />
+                    {paymentChannel === null ? (
+                      <p className="text-[11px] text-[#64748B] bg-[#080B11] border border-dashed border-[#1E293B] rounded-xl px-3 py-2.5 text-center">
+                        Elige si el cliente paga en <strong>Efectivo</strong>, por <strong>QR / Banco</strong> o <strong>Ambos</strong> para ingresar el monto.
+                      </p>
+                    ) : (
+                      <div className="space-y-3 pt-1">
+                        <div className={`grid gap-3 ${paymentChannel === 'AMBOS' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+                          {(paymentChannel === 'EFECTIVO' || paymentChannel === 'AMBOS') && (
+                            <div>
+                              <label className="block font-bold text-[#94A3B8] text-[11px] mb-1">
+                                {hasChange ? 'Efectivo Recibido (Bs.)' : 'Monto Efectivo (Bs.)'}
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.5"
+                                value={finalCash}
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) =>
+                                  setFinalCash(e.target.value === '' ? '' : parseFloat(e.target.value))
+                                }
+                                className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-emerald-400 rounded-xl text-white font-mono font-bold outline-none"
+                                placeholder="0.00"
+                              />
+                            </div>
+                          )}
+
+                          {(paymentChannel === 'QR' || paymentChannel === 'AMBOS') && (
+                            <div>
+                              <label className="block font-bold text-[#94A3B8] text-[11px] mb-1">
+                                {hasChange ? 'QR / Banco Recibido (Bs.)' : 'Monto QR / Banco (Bs.)'}
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                step="0.5"
+                                value={finalQr}
+                                onFocus={(e) => e.target.select()}
+                                onChange={(e) =>
+                                  setFinalQr(e.target.value === '' ? '' : parseFloat(e.target.value))
+                                }
+                                className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white font-mono font-bold outline-none"
+                                placeholder="0.00"
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Switch Dar Cambio / Vuelto (disponible en Efectivo o Ambos) */}
+                        {(paymentChannel === 'EFECTIVO' || paymentChannel === 'AMBOS') && (
+                          <div className="pt-2 space-y-2.5">
+                            <div className="flex items-center justify-between gap-3">
+                              <div>
+                                <p className="font-bold text-white">Dar Cambio / Vuelto al Cliente</p>
+                                <p className="text-[11px] text-[#64748B]">
+                                  Actívalo si paga con billete mayor y entregas cambio en Efectivo o por QR.
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = !hasChange;
+                                  setHasChange(next);
+                                  if (!next) {
+                                    if (paymentChannel === 'EFECTIVO') {
+                                      setFinalCash(pendingBalance);
+                                      setFinalQr(0);
+                                    }
+                                    setChangeMethod('EFECTIVO');
+                                  }
+                                }}
+                                className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                                  hasChange ? 'bg-[#00E5FF]' : 'bg-[#334155]'
+                                }`}
+                              >
+                                <span
+                                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
+                                    hasChange ? 'translate-x-6' : 'translate-x-1'
+                                  }`}
+                                />
+                              </button>
+                            </div>
+
+                            {hasChange && (
+                              <div className="space-y-2">
+                                <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#080B11] border border-cyan-500/30">
+                                  <span className="text-[#94A3B8]">
+                                    Recibido: {formatMoney(totalHandedByClient)} • Saldo: {formatMoney(pendingBalance)}
+                                  </span>
+                                  <span className="font-mono font-extrabold text-[#00E5FF] text-sm">
+                                    Cambio: {formatMoney(computedChange)}
+                                  </span>
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => setChangeMethod('EFECTIVO')}
+                                    className={`py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                                      changeMethod === 'EFECTIVO'
+                                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                        : 'bg-[#080B11] text-slate-400 border-[#1E293B]'
+                                    }`}
+                                  >
+                                    💵 Cambio en Efectivo
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setChangeMethod('QR')}
+                                    className={`py-2 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                                      changeMethod === 'QR'
+                                        ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                                        : 'bg-[#080B11] text-slate-400 border-[#1E293B]'
+                                    }`}
+                                  >
+                                    📱 Cambio por QR / Banco
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     )}
                   </div>
+                ) : (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-semibold">
+                    ✓ Saldo cubierto al 100% con el adelanto inicial. Puedes entregar directamente.
+                  </div>
+                )}
 
-                  <div>
-                    <label className="block font-bold text-[#94A3B8] text-[11px] mb-1.5">
-                      Accesorios Adquiridos / Incluidos (Recibo)
-                    </label>
+                {/* Garantía Otorgada */}
+                <div>
+                  <label className="block font-bold text-[#94A3B8] text-[11px] mb-1.5">
+                    Garantía Otorgada
+                  </label>
+                  <select
+                    value={warrantyChoice}
+                    onChange={(e) => setWarrantyChoice(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white outline-none"
+                  >
+                    <option value="3_SEMANAS">3 Semanas (Estándar)</option>
+                    <option value="2_SEMANAS">2 Semanas</option>
+                    <option value="1_MES">1 Mes</option>
+                    <option value="3_MESES">3 Meses (OLED / Original)</option>
+                    <option value="SIN_GARANTIA">Sin Garantía</option>
+                    <option value="PERSONALIZADO">Personalizada</option>
+                  </select>
+                  {warrantyChoice === 'PERSONALIZADO' && (
                     <input
                       type="text"
-                      value={accessoriesNotes}
-                      onChange={(e) => setAccessoriesNotes(e.target.value)}
-                      placeholder="Ej. Vidrio templado 9D, funda silicona..."
-                      className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white outline-none"
+                      value={warrantyNotes}
+                      onChange={(e) => setWarrantyNotes(e.target.value)}
+                      placeholder="Especificar plazo o condición..."
+                      className="w-full mt-2 px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white outline-none"
                     />
-                  </div>
+                  )}
                 </div>
               </div>
             ) : (
@@ -481,12 +596,15 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
         ) : subMode === 'PAY' ? (
           <>
             <span className="text-[11px] text-[#64748B]">
-              Se registrará tu usuario como responsable de cierre y se generará el Recibo PDF.
+              {needsPaymentMethodSelection
+                ? 'Selecciona Efectivo, QR o Ambos para habilitar el cobro.'
+                : 'Se registrará tu usuario como responsable y se generará el Recibo PDF.'}
             </span>
             <button
               type="button"
+              disabled={needsPaymentMethodSelection}
               onClick={() => onDeliver(true)}
-              className="px-4 py-2 rounded-xl bg-emerald-500 hover:brightness-110 text-[#04130D] font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-lg shadow-emerald-500/20"
+              className="px-4 py-2 rounded-xl bg-emerald-500 hover:brightness-110 text-[#04130D] font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-lg shadow-emerald-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <CheckCircle size={15} /> Confirmar Cobro y Entregar Equipo
             </button>

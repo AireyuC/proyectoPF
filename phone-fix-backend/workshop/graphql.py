@@ -245,6 +245,7 @@ class RepairOrderType:
     client_id: int
     client_name: str
     client_phone: str
+    client_phone_reference: Optional[str]
     device: DeviceType
     issue_description: str
     technician_notes: Optional[str]
@@ -306,6 +307,7 @@ class RepairOrderType:
             client_id=o.client.id,
             client_name=o.client.full_name,
             client_phone=o.client.phone_primary,
+            client_phone_reference=o.client.phone_reference,
             device=DeviceType.from_model(o.device),
             issue_description=o.issue_description,
             technician_notes=o.technician_notes,
@@ -683,6 +685,13 @@ class WorkshopMutation:
                 order.diagnosed_by = user
             order.repaired_by = user
 
+        if status in [
+            RepairOrder.Status.REPARADO_ESPERA,
+            RepairOrder.Status.NO_REPARABLE_ESPERA,
+            RepairOrder.Status.RECHAZADO_ESPERA,
+        ] and not order.ready_at:
+            order.ready_at = timezone.now()
+
         order.save()
         return RepairOrderType.from_model(order)
 
@@ -704,8 +713,14 @@ class WorkshopMutation:
         with transaction.atomic():
             product = Product.objects.select_for_update().filter(id=input.product_id).first() if input.product_id else None
 
+            norm_source = (
+                RepairPartItem.SourceType.EXTERNAL
+                if (input.source_type or "").upper() == "EXTERNAL"
+                else RepairPartItem.SourceType.INTERNAL
+            )
+
             # Si es stock interno y tiene control estricto, validar y descontar
-            if product and input.source_type == RepairPartItem.SourceType.INTERNAL and product.is_stock_managed:
+            if product and norm_source == RepairPartItem.SourceType.INTERNAL and product.is_stock_managed:
                 if product.stock <= 0:
                     raise ValueError(f"Stock agotado en almacén para '{product.name}'.")
                 product.stock = product.stock - 1
@@ -714,7 +729,7 @@ class WorkshopMutation:
             is_paid_flag = bool(input.is_paid)
             part = RepairPartItem.objects.create(
                 repair_order=order,
-                source_type=input.source_type,
+                source_type=norm_source,
                 product=product,
                 name=input.name or (product.name if product else "Pieza"),
                 cost=Decimal(str(input.cost)),
@@ -939,15 +954,16 @@ class WorkshopMutation:
         self,
         info: strawberry.Info,
         ticket_number: str,
-        sale_price: Optional[float] = None
+        sale_price: Optional[float] = None,
+        add_to_inventory: bool = False
     ) -> Optional[RepairOrderType]:
-        """Exclusivo ADMIN: Absorbe el equipo abandonado (> 3 meses) como activo para venta"""
+        """Exclusivo ADMIN: Absorbe el equipo abandonado (> 3 meses) como activo para venta o uso personal, con opción de ingresarlo a Inventario."""
         user = require_auth(info)
         if not user.is_admin():
             raise PermissionError("Solo el Administrador puede declarar abandono y absorber equipos.")
 
         with transaction.atomic():
-            order = RepairOrder.objects.select_for_update().filter(ticket_number=ticket_number).first()
+            order = RepairOrder.objects.select_for_update().select_related('device').filter(ticket_number=ticket_number).first()
             if not order:
                 return None
             if order.status in [RepairOrder.Status.ENTREGADO_REPARADO, RepairOrder.Status.ENTREGADO_SIN_REPARAR, RepairOrder.Status.DECLARADO_ABANDONO]:
@@ -958,8 +974,23 @@ class WorkshopMutation:
             order.abandoned_at = timezone.now()
             order.abandoned_authorized_by = user
             if sale_price is not None:
-                order.abandonment_sale_price = Decimal(str(sale_price))
+                order.abandonment_sale_price = Decimal(str(max(0.0, sale_price)))
+            else:
+                order.abandonment_sale_price = Decimal('0')
             order.save()
+
+            if add_to_inventory and (sale_price or 0) > 0:
+                dev_label = f"{order.device.brand} {order.device.model}".strip() if order.device else "Equipo"
+                Product.objects.create(
+                    name=f"{dev_label} (Activo #{order.ticket_number})",
+                    category=Product.Category.OTRO,
+                    cost_price=order.cost_cash_out or Decimal('0'),
+                    sale_price=Decimal(str(sale_price)),
+                    is_stock_managed=True,
+                    stock=1,
+                    min_stock=0,
+                    location="Vitrina Activos"
+                )
         return RepairOrderType.from_model(order)
 
     @strawberry.mutation
@@ -1015,6 +1046,12 @@ class WorkshopMutation:
                 if not order.diagnosed_by_id:
                     order.diagnosed_by = user
                 order.repaired_by = user
+            if status in [
+                RepairOrder.Status.REPARADO_ESPERA,
+                RepairOrder.Status.NO_REPARABLE_ESPERA,
+                RepairOrder.Status.RECHAZADO_ESPERA,
+            ] and not order.ready_at:
+                order.ready_at = timezone.now()
         order.save()
         return RepairOrderType.from_model(order)
 

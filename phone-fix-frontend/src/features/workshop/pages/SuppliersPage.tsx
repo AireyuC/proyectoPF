@@ -1,13 +1,15 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { gql } from '@apollo/client';
 import { 
   Store, Plus, Search, MapPin, Phone, User, 
-  MessageCircle, Edit3, Trash2, ShieldCheck, Tag, Package, CreditCard
+  MessageCircle, Edit3, Trash2, ShieldCheck, Tag, Package, CreditCard, AlertTriangle
 } from 'lucide-react';
 import { SupplierModal } from '../components/SupplierModal';
 import type { SupplierData } from '../components/SupplierModal';
+import { GET_SUPPLIER_PARTS_LEDGER } from '../../../api/graphql';
+import { formatMoney } from '../../../utils/format';
 
 const GET_SUPPLIERS_QUERY = gql`
   query GetSuppliers($search: String) {
@@ -41,9 +43,33 @@ export const SuppliersPage: React.FC = () => {
     fetchPolicy: 'cache-and-network'
   });
 
+  const { data: pendingDebtsData } = useQuery<any>(GET_SUPPLIER_PARTS_LEDGER, {
+    variables: { isPaid: false },
+    fetchPolicy: 'network-only'
+  });
+
   const [deleteSupplier] = useMutation<any>(DELETE_SUPPLIER_MUTATION);
 
   const suppliers = data?.suppliers || [];
+
+  // Calcular deuda pendiente en vivo por cada caseta externa
+  const debtMapBySupplier = useMemo(() => {
+    const map = new Map<number, { count: number; total: number }>();
+    const rows: any[] = pendingDebtsData?.supplierPartsLedger || [];
+    rows.forEach((r) => {
+      if (!r.supplierId) return;
+      const cur = map.get(Number(r.supplierId)) || { count: 0, total: 0 };
+      cur.count += 1;
+      cur.total += Number(r.cost || 0);
+      map.set(Number(r.supplierId), cur);
+    });
+    return map;
+  }, [pendingDebtsData]);
+
+  const totalPendingAllSuppliers = useMemo(() => {
+    const rows: any[] = pendingDebtsData?.supplierPartsLedger || [];
+    return rows.reduce((acc, r) => acc + Number(r.cost || 0), 0);
+  }, [pendingDebtsData]);
 
   const handleOpenCreate = () => {
     setSelectedSupplier(null);
@@ -95,7 +121,7 @@ export const SuppliersPage: React.FC = () => {
       </div>
 
       {/* Tarjetas de Estadísticas Rápidas */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="p-4 rounded-xl bg-[#0F1420] border border-slate-800 flex items-center justify-between">
           <div>
             <div className="text-xs font-semibold text-slate-400">Total Proveedores</div>
@@ -125,6 +151,19 @@ export const SuppliersPage: React.FC = () => {
             <ShieldCheck className="w-5 h-5" />
           </div>
         </div>
+
+        <Link
+          to="/deudas"
+          className="p-4 rounded-xl bg-[#0F1420] border border-amber-500/30 hover:border-amber-400 flex items-center justify-between transition"
+        >
+          <div>
+            <div className="text-xs font-semibold text-amber-300">Deuda Pendiente a Casetas</div>
+            <div className="text-2xl font-black text-amber-400 font-mono mt-0.5">{formatMoney(totalPendingAllSuppliers)}</div>
+          </div>
+          <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center text-amber-400">
+            <CreditCard className="w-5 h-5" />
+          </div>
+        </Link>
       </div>
 
       {/* Barra de Búsqueda */}
@@ -243,10 +282,19 @@ export const SuppliersPage: React.FC = () => {
                   ) : (
                     <Link
                       to={`/deudas?supplierId=${supplier.id}`}
-                      className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-bold flex items-center justify-center gap-2 transition"
+                      className="w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-bold flex items-center justify-between gap-2 transition"
                     >
-                      <CreditCard className="w-4 h-4" />
-                      Ver Compras y Deudas de esta Caseta
+                      <span className="flex items-center gap-2">
+                        {debtMapBySupplier.get(Number(supplier.id)) ? (
+                          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                        ) : (
+                          <CreditCard className="w-4 h-4 shrink-0" />
+                        )}
+                        {debtMapBySupplier.get(Number(supplier.id))
+                          ? `Deuda: ${formatMoney(debtMapBySupplier.get(Number(supplier.id))!.total)} (${debtMapBySupplier.get(Number(supplier.id))!.count} pza)`
+                          : 'Ver Compras y Deudas (Al día)'}
+                      </span>
+                      <span className="text-[10px] opacity-80">→</span>
                     </Link>
                   )}
 

@@ -41,10 +41,10 @@ export const DebtsPage: React.FC = () => {
   const { data: sessionData } = useQuery<any>(GET_CURRENT_CASH_SESSION, { fetchPolicy: 'cache-and-network' });
   const isCajaOpen = sessionData?.currentCashSession?.status === 'ABIERTA';
 
-  const { data, loading, refetch } = useQuery<any>(GET_SUPPLIER_PARTS_LEDGER, {
+  const { data, loading, error: ledgerError, refetch } = useQuery<any>(GET_SUPPLIER_PARTS_LEDGER, {
     variables: {
       supplierId: supplierFilter ? Number(supplierFilter) : null,
-      isPaid: paidFilter === 'ALL' ? null : paidFilter === 'PAID',
+      isPaid: null,
       startDate: startDate || null,
       endDate: endDate || null,
       search: searchTerm.trim() || null
@@ -54,11 +54,22 @@ export const DebtsPage: React.FC = () => {
 
   const [payPartsMutation, { loading: paying }] = useMutation<any>(PAY_REPAIR_PARTS);
 
-  const items: any[] = data?.supplierPartsLedger || [];
+  const allItems: any[] = data?.supplierPartsLedger || [];
   const suppliers: any[] = (suppliersData?.suppliers || []).filter((s: any) => !s.isInternal);
 
-  const unpaidItems = useMemo(() => items.filter(i => !i.isPaid), [items]);
-  const paidItems = useMemo(() => items.filter(i => i.isPaid), [items]);
+  const unpaidItems = useMemo(() => allItems.filter(i => !i.isPaid), [allItems]);
+  const paidItems = useMemo(() => allItems.filter(i => i.isPaid), [allItems]);
+
+  const items = useMemo(() => {
+    if (paidFilter === 'PENDING') return unpaidItems;
+    if (paidFilter === 'PAID') return paidItems;
+    return allItems;
+  }, [allItems, unpaidItems, paidItems, paidFilter]);
+
+  const visibleTableTotal = useMemo(
+    () => items.reduce((acc, i) => acc + Number(i.cost || 0), 0),
+    [items]
+  );
 
   const totalPendingDebt = useMemo(
     () => unpaidItems.reduce((acc, i) => acc + Number(i.cost || 0), 0),
@@ -212,6 +223,13 @@ export const DebtsPage: React.FC = () => {
         </div>
       )}
 
+      {ledgerError && (
+        <div className="p-3.5 rounded-2xl bg-red-500/10 border border-red-500/35 text-xs text-red-300 flex items-center gap-2">
+          <AlertTriangle size={16} className="shrink-0 text-red-400" />
+          <span>Error al consultar deudas a casetas: {ledgerError.message}</span>
+        </div>
+      )}
+
       {feedbackMsg && (
         <div className={`p-3.5 rounded-2xl border text-xs font-semibold flex items-center justify-between gap-2 ${
           feedbackMsg.type === 'ok'
@@ -328,9 +346,9 @@ export const DebtsPage: React.FC = () => {
 
           <div className="flex items-center gap-1 p-1 bg-[#131926] border border-slate-800 rounded-xl">
             {([
-              ['PENDING', 'Pendientes'],
-              ['PAID', 'Pagados'],
-              ['ALL', 'Todos']
+              ['PENDING', `Pendientes (${unpaidItems.length})`],
+              ['PAID', `Pagados (${paidItems.length})`],
+              ['ALL', `Todos (${allItems.length})`]
             ] as const).map(([val, lbl]) => (
               <button
                 key={val}
@@ -543,6 +561,19 @@ export const DebtsPage: React.FC = () => {
                 ))
               )}
             </tbody>
+            {items.length > 0 && (
+              <tfoot className="bg-[#131926] border-t border-[#1E293B]">
+                <tr>
+                  <td colSpan={5} className="p-3 text-right text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Total en vista ({items.length} registro{items.length === 1 ? '' : 's'}):
+                  </td>
+                  <td className="p-3 text-right font-mono font-black text-white whitespace-nowrap">
+                    {formatMoney(visibleTableTotal)}
+                  </td>
+                  <td colSpan={2} />
+                </tr>
+              </tfoot>
+            )}
           </table>
         </div>
       </div>

@@ -4,12 +4,12 @@ import {
   Check,
   Clock,
   Lock,
-  MessageCircle,
   Save,
   XCircle,
   Zap
 } from 'lucide-react';
-import { createWhatsAppLink, formatMoney } from '../../../utils/format';
+import { formatMoney } from '../../../utils/format';
+import { WhatsAppActionButton } from '../../../components/common/WhatsAppActionButton';
 
 interface DiagnosticStagePanelProps {
   order: any;
@@ -61,10 +61,7 @@ export const DiagnosticStagePanel: React.FC<DiagnosticStagePanelProps> = ({
   const hasReceptionQuote = isReviewStage && baseEstimated > 0;
   const quoteDiff = currentEstimated - baseEstimated;
 
-  const whatsappQuoteUrl = createWhatsAppLink(
-    order.clientPhone,
-    `Hola ${order.clientName}, te escribimos de PhoneFix Montero. Ya revisamos tu ${order.device?.brand} ${order.device?.model} (Ticket #${order.ticketNumber}). El presupuesto total es de Bs. ${currentEstimated} por ${authorizedWork || techNotes || order.issueDescription}${deliveryPromiseDate ? ` con entrega estimada para el ${deliveryPromiseDate}` : ''}. Por favor confírmanos si autorizas realizar el trabajo.`
-  );
+  const whatsappQuoteMessage = `Hola ${order.clientName}, te escribimos de PhoneFix Montero. Ya revisamos tu ${order.device?.brand} ${order.device?.model} (Ticket #${order.ticketNumber}). El presupuesto total es de Bs. ${currentEstimated} por ${authorizedWork || techNotes || order.issueDescription}${deliveryPromiseDate ? ` con entrega estimada para el ${deliveryPromiseDate}` : ''}. Por favor confírmanos si autorizas realizar el trabajo.`;
 
   return (
     <div className="flex flex-col flex-1 min-h-0">
@@ -82,14 +79,15 @@ export const DiagnosticStagePanel: React.FC<DiagnosticStagePanelProps> = ({
                 {deliveryPromiseDate ? ` • Promesa: ${deliveryPromiseDate}` : ''}
               </p>
             </div>
-            <a
-              href={whatsappQuoteUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="px-3 py-1.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/40 text-purple-200 font-bold text-[11px] flex items-center gap-1.5 transition"
-            >
-              <MessageCircle size={13} /> Reenviar WhatsApp
-            </a>
+            <WhatsAppActionButton
+              phonePrimary={order.clientPhone}
+              phoneReference={order.clientPhoneReference}
+              message={whatsappQuoteMessage}
+              label={<span>Reenviar WhatsApp</span>}
+              iconSize={13}
+              className="px-3 py-1.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/40 text-purple-200 font-bold text-[11px] flex items-center gap-1.5 transition cursor-pointer"
+              title="Enviar cotización por WhatsApp"
+            />
           </div>
         )}
 

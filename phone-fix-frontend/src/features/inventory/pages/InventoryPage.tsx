@@ -6,9 +6,10 @@ import {
   AlertTriangle, 
   DollarSign, 
   Archive,
-  ArrowUpDown
+  ArrowUpDown,
+  Edit3
 } from 'lucide-react';
-import { GET_PRODUCTS, CREATE_PRODUCT, ADJUST_STOCK } from '../../../api/graphql';
+import { GET_PRODUCTS, CREATE_PRODUCT, UPDATE_PRODUCT, ADJUST_STOCK } from '../../../api/graphql';
 import { formatMoney } from '../../../utils/format';
 import { Modal } from '../../../components/common/Modal';
 import { Can } from '../../../components/auth/Can';
@@ -18,6 +19,7 @@ export const InventoryPage: React.FC = () => {
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [lowStockFilter, setLowStockFilter] = useState(false);
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+  const [editingProductId, setEditingProductId] = useState<number | null>(null);
   
   // Modal de Ajuste de Stock
   const [adjustingProduct, setAdjustingProduct] = useState<any | null>(null);
@@ -44,20 +46,61 @@ export const InventoryPage: React.FC = () => {
     fetchPolicy: 'network-only'
   });
 
+  const resetProductForm = () => {
+    setEditingProductId(null);
+    setProdName('');
+    setProdCategory('ACCESORIO');
+    setProdCost(0);
+    setProdPrice(0);
+    setProdStock(0);
+    setProdMinStock(2);
+    setProdManaged(false);
+    setProdLocation('');
+    setErrorMsg('');
+  };
+
+  const openCreateModal = () => {
+    resetProductForm();
+    setIsNewModalOpen(true);
+  };
+
+  const openEditModal = (p: any) => {
+    setEditingProductId(Number(p.id));
+    setProdName(p.name || '');
+    setProdCategory(p.category || 'ACCESORIO');
+    setProdCost(Number(p.costPrice || 0));
+    setProdPrice(Number(p.salePrice || 0));
+    setProdStock(Number(p.stock || 0));
+    setProdMinStock(Number(p.minStock ?? 2));
+    setProdManaged(Boolean(p.isStockManaged));
+    setProdLocation(p.location || '');
+    setErrorMsg('');
+    setIsNewModalOpen(true);
+  };
+
   const [createProductMutation, { loading: creating }] = useMutation<any>(CREATE_PRODUCT, {
     onCompleted: () => {
       setIsNewModalOpen(false);
-      setProdName('');
-      setProdCost(0);
-      setProdPrice(0);
-      setProdStock(0);
-      setProdLocation('');
+      resetProductForm();
       refetch();
     },
     onError: (err: any) => {
       setErrorMsg(err.message || 'Error al guardar producto.');
     }
   });
+
+  const [updateProductMutation, { loading: updating }] = useMutation<any>(UPDATE_PRODUCT, {
+    onCompleted: () => {
+      setIsNewModalOpen(false);
+      resetProductForm();
+      refetch();
+    },
+    onError: (err: any) => {
+      setErrorMsg(err.message || 'Error al actualizar producto.');
+    }
+  });
+
+  const savingProduct = creating || updating;
 
   const [adjustStockMutation] = useMutation<any>(ADJUST_STOCK, {
     onCompleted: () => {
@@ -69,24 +112,27 @@ export const InventoryPage: React.FC = () => {
 
   const products = data?.products || [];
 
-  const handleCreate = (e: React.FormEvent) => {
+  const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
+    setErrorMsg('');
     if (!prodName.trim()) return;
 
-    createProductMutation({
-      variables: {
-        input: {
-          name: prodName.trim(),
-          category: prodCategory,
-          costPrice: Number(prodCost || 0),
-          salePrice: Number(prodPrice || 0),
-          isStockManaged: prodManaged,
-          stock: Number(prodStock || 0),
-          minStock: Number(prodMinStock || 2),
-          location: prodLocation.trim() || null
-        }
-      }
-    });
+    const input = {
+      name: prodName.trim(),
+      category: prodCategory,
+      costPrice: Number(prodCost || 0),
+      salePrice: Number(prodPrice || 0),
+      isStockManaged: prodManaged,
+      stock: Number(prodStock || 0),
+      minStock: Number(prodMinStock || 2),
+      location: prodLocation.trim() || null
+    };
+
+    if (editingProductId !== null) {
+      updateProductMutation({ variables: { id: editingProductId, input } });
+    } else {
+      createProductMutation({ variables: { input } });
+    }
   };
 
   const handleAdjustStock = (e: React.FormEvent) => {
@@ -121,7 +167,7 @@ export const InventoryPage: React.FC = () => {
         </div>
 
         <button
-          onClick={() => setIsNewModalOpen(true)}
+          onClick={openCreateModal}
           className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] font-extrabold rounded-xl text-xs transition-all cursor-pointer shadow-lg shadow-[#00E5FF]/20"
         >
           <Plus size={16} />
@@ -242,16 +288,27 @@ export const InventoryPage: React.FC = () => {
                   </td>
                   <td className="p-4 text-[#94A3B8]">{p.location || '—'}</td>
                   <td className="p-4 text-right">
-                    <button
-                      onClick={() => {
-                        setAdjustingProduct(p);
-                        setStockDelta(0);
-                      }}
-                      className="p-1.5 rounded-lg bg-[#131926] hover:bg-[#1E293B] text-[#94A3B8] hover:text-[#00E5FF] transition-colors cursor-pointer"
-                      title="Ajustar stock"
-                    >
-                      <ArrowUpDown size={14} />
-                    </button>
+                    <div className="inline-flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(p)}
+                        className="p-1.5 rounded-lg bg-[#131926] hover:bg-[#1E293B] text-[#94A3B8] hover:text-[#00E5FF] transition-colors cursor-pointer"
+                        title="Editar producto y precios"
+                      >
+                        <Edit3 size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdjustingProduct(p);
+                          setStockDelta(0);
+                        }}
+                        className="p-1.5 rounded-lg bg-[#131926] hover:bg-[#1E293B] text-[#94A3B8] hover:text-[#00E5FF] transition-colors cursor-pointer"
+                        title="Ajustar stock"
+                      >
+                        <ArrowUpDown size={14} />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -267,9 +324,19 @@ export const InventoryPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Modal Nuevo Producto */}
-      <Modal isOpen={isNewModalOpen} onClose={() => setIsNewModalOpen(false)} title="Nuevo Producto o Repuesto" maxWidth="max-w-md">
-        <form onSubmit={handleCreate} className="space-y-4 text-xs">
+      {/* Modal Crear / Editar Producto */}
+      <Modal
+        isOpen={isNewModalOpen}
+        onClose={() => { setIsNewModalOpen(false); resetProductForm(); }}
+        title={editingProductId !== null ? 'Editar Producto / Precios' : 'Nuevo Producto o Repuesto'}
+        maxWidth="max-w-md"
+      >
+        <form onSubmit={handleSaveProduct} className="space-y-4 text-xs">
+          {editingProductId !== null && (
+            <p className="text-[11px] text-cyan-300/85 bg-cyan-500/10 border border-cyan-500/25 rounded-xl px-3 py-2">
+              Los cambios de precio aplican solo a futuras ventas y órdenes; el historial contable pasado permanece intacto.
+            </p>
+          )}
           {errorMsg && (
             <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-400">
               {errorMsg}
@@ -300,6 +367,7 @@ export const InventoryPage: React.FC = () => {
                 <option value="REPUESTO">Repuesto</option>
                 <option value="SERVICIO">Servicio</option>
                 <option value="HERRAMIENTA">Herramienta</option>
+                <option value="OTRO">Otro / Equipo Activo</option>
               </select>
             </div>
             <div>
@@ -379,10 +447,10 @@ export const InventoryPage: React.FC = () => {
 
           <button
             type="submit"
-            disabled={creating}
-            className="w-full py-3 bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] font-extrabold rounded-xl transition-all cursor-pointer shadow-lg shadow-[#00E5FF]/20"
+            disabled={savingProduct}
+            className="w-full py-3 bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] font-extrabold rounded-xl transition-all cursor-pointer shadow-lg shadow-[#00E5FF]/20 disabled:opacity-50"
           >
-            {creating ? 'Guardando...' : 'Crear Producto'}
+            {savingProduct ? 'Guardando...' : editingProductId !== null ? 'Actualizar Producto' : 'Crear Producto'}
           </button>
         </form>
       </Modal>

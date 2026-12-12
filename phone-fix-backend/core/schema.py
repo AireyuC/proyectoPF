@@ -4,6 +4,7 @@ from staff.graphql import StaffQuery, StaffMutation
 from clients.graphql import ClientQuery, ClientMutation
 from inventory.graphql import InventoryQuery, InventoryMutation
 from workshop.graphql import WorkshopQuery, WorkshopMutation
+from workshop.reports_graphql import ReportsQuery
 from sales.graphql import SalesQuery, SalesMutation
 
 @strawberry.type
@@ -12,6 +13,7 @@ class Query(
     ClientQuery,
     InventoryQuery,
     WorkshopQuery,
+    ReportsQuery,
     SalesQuery
 ):
     @strawberry.field

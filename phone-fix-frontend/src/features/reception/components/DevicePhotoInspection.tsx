@@ -53,38 +53,38 @@ interface SideDef {
 export const INSPECTION_SIDES: SideDef[] = [
   {
     key: 'FRONTAL',
-    label: 'Frontal (Pantalla)',
+    label: 'Frontal',
     shortLabel: 'Frontal',
     description: 'Pantalla encendida/apagada, cristal y bordes',
   },
   {
     key: 'TRASERA',
-    label: 'Trasera (Tapa y Cámaras)',
+    label: 'Trasera',
     shortLabel: 'Trasera',
     description: 'Tapa posterior, módulo de lentes y logos',
   },
   {
     key: 'SUPERIOR',
     label: 'Borde Superior',
-    shortLabel: 'Borde Sup.',
+    shortLabel: 'Superior',
     description: 'Canto superior, marco y micrófono secundario',
   },
   {
     key: 'INFERIOR',
-    label: 'Borde Inferior (Puerto)',
-    shortLabel: 'Borde Inf.',
+    label: 'Borde Inferior',
+    shortLabel: 'Inferior',
     description: 'Puerto USB/Lightning, altavoz y tornillos',
   },
   {
     key: 'IZQUIERDO',
     label: 'Borde Izquierdo',
-    shortLabel: 'Borde Izq.',
+    shortLabel: 'Izquierdo',
     description: 'Bisel, bandeja SIM y botones de volumen',
   },
   {
     key: 'DERECHO',
     label: 'Borde Derecho',
-    shortLabel: 'Borde Der.',
+    shortLabel: 'Derecho',
     description: 'Bisel, botón Power y huella dactilar',
   },
 ];
@@ -622,7 +622,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
           </div>
           <div>
             <h4 className="text-xs font-bold text-white uppercase tracking-wider flex items-center gap-2">
-              <span>Inspección Fotográfica (6 Lados)</span>
+              <span>Inspección Fotográfica</span>
               <span className={`text-[10px] font-extrabold px-2 py-0.5 rounded-full ${
                 capturedCount === 6 
                   ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' 
@@ -677,7 +677,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
                     title="Vincular con cámara externa mediante código QR"
                   >
                     <QrCode size={14} />
-                    <span>{creatingSession || reopeningSession ? 'Activando...' : 'Cámara Externa (QR)'}</span>
+                    <span>{creatingSession || reopeningSession ? 'Activando...' : 'Cámara Externa QR'}</span>
                   </button>
                 )}
               </>
@@ -686,8 +686,8 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
         )}
       </div>
 
-      {/* Grid de las 6 Caras / Ángulos */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      {/* Grid 3x2 de las 6 Caras / Ángulos (compacto en móvil, proporciones amplias en PC) */}
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {INSPECTION_SIDES.map((side, idx) => {
           const photo = getPhotoForSide(side.key);
           const isUploadingThis = uploadingSide === side.key;
@@ -702,29 +702,30 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
               }`}
             >
               {/* Encabezado de la ranura */}
-              <div className="p-2 border-b border-[#1E293B]/70 flex items-center justify-between bg-black/20 text-[10px]">
-                <span className="font-semibold text-gray-300 flex items-center gap-1 truncate">
-                  <span className="w-4 h-4 rounded bg-gray-800 text-gray-400 font-mono text-[9px] flex items-center justify-center shrink-0">
+              <div className="px-1.5 py-1 sm:px-2 sm:py-1.5 border-b border-[#1E293B]/70 flex items-center justify-between gap-1 bg-black/20 text-[10px] sm:text-[11px]">
+                <span className="font-semibold text-gray-200 flex items-center gap-1 truncate" title={side.description}>
+                  <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded bg-gray-800 text-gray-400 font-mono text-[8px] sm:text-[9px] flex items-center justify-center shrink-0">
                     {idx + 1}
                   </span>
-                  <span className="truncate">{side.shortLabel}</span>
+                  <span className="truncate sm:hidden">{side.shortLabel}</span>
+                  <span className="truncate hidden sm:inline">{side.label}</span>
                 </span>
                 {photo ? (
                   <div className="flex items-center gap-1 shrink-0">
-                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono font-bold text-[8px] uppercase border border-emerald-500/30">
+                    <span className="hidden sm:inline px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono font-bold text-[8px] uppercase border border-emerald-500/30">
                       {photo.format || 'WEBP'}
                     </span>
-                    <CheckCircle2 size={13} className="text-emerald-400 shrink-0" />
+                    <CheckCircle2 size={12} className="text-emerald-400 shrink-0" />
                   </div>
                 ) : (
-                  <span className="w-2 h-2 rounded-full bg-gray-600 shrink-0" />
+                  <span className="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-gray-600 shrink-0" />
                 )}
               </div>
 
               {/* Área del Visor / Miniatura */}
               <div
                 onClick={() => handleSlotClick(side.key)}
-                className="relative aspect-square flex items-center justify-center cursor-pointer bg-black/30 overflow-hidden"
+                className="relative aspect-square sm:aspect-[4/4.3] flex items-center justify-center cursor-pointer bg-black/30 overflow-hidden"
                 title={photo ? `Clic para ampliar foto de ${side.label}` : `Clic para subir foto de ${side.label}`}
               >
                 {isUploadingThis ? (
@@ -841,29 +842,26 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
                     </div>
                   </>
                 ) : (
-                  <div className="flex flex-col items-center justify-center p-2 text-center text-gray-500 group-hover:text-cyan-400 transition-colors">
-                    <Smartphone size={22} className="opacity-40 group-hover:opacity-80 transition mb-1" />
-                    <span className="text-[10px] font-medium text-gray-400 group-hover:text-cyan-300">
-                      {readOnly ? 'Sin foto' : '+ Cargar foto'}
+                  <div className="flex flex-col items-center justify-center p-1.5 sm:p-2 text-center text-gray-500 group-hover:text-cyan-400 transition-colors">
+                    <Smartphone size={20} className="sm:w-6 sm:h-6 opacity-40 group-hover:opacity-80 transition mb-0.5 sm:mb-1" />
+                    <span className="text-[9px] sm:text-[11px] font-medium text-gray-400 group-hover:text-cyan-300">
+                      {readOnly ? 'Sin foto' : '+ Foto'}
                     </span>
                   </div>
                 )}
               </div>
 
-              {/* Pie con nombre completo, formato y archivo */}
-              <div className="p-1.5 bg-[#0D121F] border-t border-[#1E293B]/40 flex flex-col gap-0.5">
-                <span className="text-[9px] text-[#94A3B8] font-medium block truncate" title={side.description}>
-                  {side.label}
-                </span>
+              {/* Pie compacto: archivo en PC o estado */}
+              <div className="px-1.5 py-1 sm:px-2 sm:py-1.5 bg-[#0D121F] border-t border-[#1E293B]/40">
                 {photo ? (
                   <span 
-                    className="text-[8px] font-mono text-cyan-300/90 truncate block" 
+                    className="text-[8px] sm:text-[9px] font-mono text-cyan-300/90 truncate block" 
                     title={photo.fileName || (photo.s3Key ? photo.s3Key.split('/').pop() : `${side.key.toLowerCase()}.webp`)}
                   >
                     {photo.fileName || (photo.s3Key ? photo.s3Key.split('/').pop() : `${side.key.toLowerCase()}.webp`)}
                   </span>
                 ) : (
-                  <span className="text-[8px] text-gray-500 block truncate italic">
+                  <span className="text-[8px] sm:text-[9px] text-gray-500 block truncate italic">
                     Pendiente
                   </span>
                 )}

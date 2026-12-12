@@ -3,14 +3,15 @@ import { useMutation, useQuery } from '@apollo/client/react';
 import {
   AlertTriangle,
   CheckCircle2,
-  MessageCircle,
   X
 } from 'lucide-react';
+import { WhatsAppActionButton } from '../../../components/common/WhatsAppActionButton';
 import { AddLineItemModal } from './AddLineItemModal';
+import { QuickAccessoryModal } from './QuickAccessoryModal';
 import { OrderReferenceSidebar } from './OrderReferenceSidebar';
 import { DiagnosticStagePanel } from './DiagnosticStagePanel';
 import { PartsStagePanel } from './PartsStagePanel';
-import { DeliveryStagePanel } from './DeliveryStagePanel';
+import { DeliveryStagePanel, type DeliveryPaymentChannel } from './DeliveryStagePanel';
 import {
   UPDATE_REPAIR_STATUS,
   DELIVER_REPAIR_ORDER,
@@ -21,7 +22,7 @@ import {
   GET_CURRENT_CASH_SESSION,
   REMOVE_REPAIR_PART
 } from '../../../api/graphql';
-import { formatMoney, createWhatsAppLink } from '../../../utils/format';
+import { formatMoney } from '../../../utils/format';
 import { Can } from '../../../components/auth/Can';
 
 interface RepairDetailModalProps {
@@ -69,6 +70,11 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
 
   const [activeTab, setActiveTab] = useState<'GENERAL' | 'REPUESTOS' | 'ENTREGA'>('GENERAL');
   const [isAddPartOpen, setIsAddPartOpen] = useState(false);
+  const [isQuickAccessoryOpen, setIsQuickAccessoryOpen] = useState(false);
+  const [isAbandonModalOpen, setIsAbandonModalOpen] = useState(false);
+  const [abandonMode, setAbandonMode] = useState<'SALE' | 'PERSONAL'>('SALE');
+  const [abandonPrice, setAbandonPrice] = useState<number | ''>(0);
+  const [abandonAddToInventory, setAbandonAddToInventory] = useState(false);
   const [inlineToast, setInlineToast] = useState<string | null>(null);
 
   // Estados de Diagnóstico & Cotización
@@ -85,7 +91,8 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   const lastSyncedRemainingRef = useRef<number | null>(null);
   const lastSyncedEstimatedRef = useRef<number | null>(null);
 
-  // Estados de Liquidación / Entrega y Cambio
+  // Estados de Liquidación / Entrega y Cambio (método de cobro deseleccionado en primera vista)
+  const [paymentChannel, setPaymentChannel] = useState<DeliveryPaymentChannel>(null);
   const [finalCash, setFinalCash] = useState<number | ''>(0);
   const [finalQr, setFinalQr] = useState<number | ''>(0);
   const [hasChange, setHasChange] = useState(false);
@@ -151,7 +158,8 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       setDeliveryPromiseDate(order.deliveryPromiseDate || '');
       setQuoteAmount(order.estimatedTotal || 0);
 
-      setFinalCash(order.remainingBalance || 0);
+      setPaymentChannel(null);
+      setFinalCash(0);
       setFinalQr(0);
       setHasChange(false);
       setChangeMethod('EFECTIVO');
@@ -180,8 +188,16 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       }
       if (lastSyncedRemainingRef.current !== nextRem) {
         lastSyncedRemainingRef.current = nextRem;
-        setFinalCash(nextRem);
-        setFinalQr(0);
+        if (paymentChannel === 'EFECTIVO') {
+          setFinalCash(nextRem);
+          setFinalQr(0);
+        } else if (paymentChannel === 'QR') {
+          setFinalCash(0);
+          setFinalQr(nextRem);
+        } else if (paymentChannel === 'AMBOS') {
+          setFinalCash(nextRem);
+          setFinalQr(0);
+        }
         setHasChange(false);
         setChangeMethod('EFECTIVO');
       }
@@ -351,7 +367,27 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
     }
   };
 
+  const handleSelectPaymentChannel = (ch: 'EFECTIVO' | 'QR' | 'AMBOS') => {
+    setPaymentChannel(ch);
+    setHasChange(false);
+    setChangeMethod('EFECTIVO');
+    if (ch === 'EFECTIVO') {
+      setFinalCash(pendingBalance);
+      setFinalQr(0);
+    } else if (ch === 'QR') {
+      setFinalCash(0);
+      setFinalQr(pendingBalance);
+    } else {
+      setFinalCash(pendingBalance);
+      setFinalQr(0);
+    }
+  };
+
   const handleDeliver = async (isFixed: boolean) => {
+    if (isFixed && pendingBalance > 0 && paymentChannel === null) {
+      alert('Selecciona el método de cobro (Efectivo, QR o Ambos) antes de confirmar la entrega.');
+      return;
+    }
     const finalAmount = Number(finalCash || 0) + Number(finalQr || 0);
     if ((finalAmount > 0 || computedChange > 0) && !isCajaOpen) {
       alert('Operación bloqueada: La caja diaria se encuentra CERRADA. Abre la caja antes de cobrar o dar cambio.');
@@ -413,31 +449,56 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
     }
   };
 
-  const handleAbandon = async () => {
-    if (window.confirm(`¿Confirmas declarar en ABANDONO el equipo #${order.ticketNumber}? Pasará a ser activo para venta libre.`)) {
+  const handleOpenAbandonModal = () => {
+    setAbandonMode('SALE');
+    setAbandonPrice(Number(order.estimatedTotal || 0));
+    setAbandonAddToInventory(false);
+    setIsAbandonModalOpen(true);
+  };
+
+  const handleConfirmAbandon = async () => {
+    const finalPrice = abandonMode === 'PERSONAL' ? 0 : Math.max(0, Number(abandonPrice || 0));
+    const shouldAddInv = abandonMode === 'SALE' && abandonAddToInventory && finalPrice > 0;
+    try {
       await abandonMutation({
-        variables: { ticketNumber: order.ticketNumber, salePrice: order.estimatedTotal },
+        variables: {
+          ticketNumber: order.ticketNumber,
+          salePrice: finalPrice,
+          addToInventory: shouldAddInv,
+        },
       });
+      setIsAbandonModalOpen(false);
       onRefresh?.();
-      onStatusChanged?.('DECLARADO_ABANDONO', `#${order.ticketNumber} declarado en abandono.`);
+      onStatusChanged?.(
+        'DECLARADO_ABANDONO',
+        shouldAddInv
+          ? `#${order.ticketNumber} absorbido como activo (${formatMoney(finalPrice)}) y agregado a Inventario.`
+          : abandonMode === 'PERSONAL'
+          ? `#${order.ticketNumber} absorbido para uso interno del taller.`
+          : `#${order.ticketNumber} absorbido como activo (${formatMoney(finalPrice)}).`
+      );
       onClose();
+    } catch (err: any) {
+      alert(err.message || 'No se pudo declarar abandono.');
     }
   };
 
-  const directWhatsAppUrl = createWhatsAppLink(
-    order.clientPhone,
-    `Hola ${order.clientName}, te escribimos de PhoneFix sobre tu ${order.device?.brand} ${order.device?.model} (Ticket #${order.ticketNumber}). Estado: ${order.statusDisplay}.`
-  );
+  const directWhatsAppMessage = `Hola ${order.clientName}, te escribimos de PhoneFix sobre tu ${order.device?.brand} ${order.device?.model} (Ticket #${order.ticketNumber}). Estado: ${order.statusDisplay}.`;
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
-      onClick={onClose}
-    >
+    <>
       <div
-        className="w-full max-w-6xl h-[92vh] sm:h-[88vh] max-h-[820px] bg-[#0D121F] border border-[#1E293B] rounded-2xl flex flex-col overflow-hidden shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+        className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+        onClick={(e) => {
+          if (e.target === e.currentTarget && !isAddPartOpen && !isQuickAccessoryOpen && !isAbandonModalOpen) {
+            onClose();
+          }
+        }}
       >
+        <div
+          className="w-full max-w-6xl h-[92vh] sm:h-[88vh] max-h-[820px] bg-[#0D121F] border border-[#1E293B] rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* 1. CABECERA FIJA DE 1 SOLA LÍNEA (CERO DUPLICACIÓN) */}
         <header className="px-4 sm:px-5 py-3 bg-[#131926] border-b border-[#1E293B] flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 flex-wrap min-w-0">
@@ -457,16 +518,15 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={directWhatsAppUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="px-2.5 py-1.5 rounded-lg bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/30 text-[#10B981] font-bold text-xs flex items-center gap-1.5 transition"
+            <WhatsAppActionButton
+              phonePrimary={order.clientPhone}
+              phoneReference={order.clientPhoneReference}
+              message={directWhatsAppMessage}
+              label={<span className="hidden sm:inline">WhatsApp</span>}
+              iconSize={14}
+              className="px-2.5 py-1.5 rounded-lg bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/30 text-[#10B981] font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
               title="Escribir por WhatsApp al cliente"
-            >
-              <MessageCircle size={14} />
-              <span className="hidden sm:inline">WhatsApp</span>
-            </a>
+            />
             <button
               type="button"
               onClick={onClose}
@@ -490,7 +550,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
               </div>
               <button
                 type="button"
-                onClick={handleAbandon}
+                onClick={handleOpenAbandonModal}
                 className="px-3 py-1 rounded-lg bg-gradient-to-r from-purple-600 to-rose-600 text-white font-extrabold text-[11px] cursor-pointer"
               >
                 Absorber como Activo
@@ -606,6 +666,8 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 extraAddedToTotal={extraAddedToTotal}
                 unpaidExternalParts={unpaidExternalParts}
                 unpaidExternalTotal={unpaidExternalTotal}
+                paymentChannel={paymentChannel}
+                onSelectPaymentChannel={handleSelectPaymentChannel}
                 finalCash={finalCash}
                 setFinalCash={setFinalCash}
                 finalQr={finalQr}
@@ -621,8 +683,6 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 setWarrantyChoice={setWarrantyChoice}
                 warrantyNotes={warrantyNotes}
                 setWarrantyNotes={setWarrantyNotes}
-                accessoriesNotes={accessoriesNotes}
-                setAccessoriesNotes={setAccessoriesNotes}
                 refundCash={refundCash}
                 setRefundCash={setRefundCash}
                 refundMethod={refundMethod}
@@ -630,7 +690,10 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 refundReason={refundReason}
                 setRefundReason={setRefundReason}
                 generatingInvoice={generatingInvoice}
+                removingPart={removingPart}
                 onGenerateInvoice={handleGenerateInvoice}
+                onOpenQuickAccessory={() => setIsQuickAccessoryOpen(true)}
+                onRemovePart={handleRemovePart}
                 onDeliver={handleDeliver}
                 onRefund={handleRefund}
                 onClose={onClose}
@@ -639,8 +702,9 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
           </main>
         </div>
       </div>
+      </div>
 
-      {/* Modal Hijo Real: Agregar Repuesto / Explorador de Inventario y Casetas */}
+      {/* Modal Hijo Real (hermano fuera del backdrop para no propagar clics al modal padre) */}
       <AddLineItemModal
         isOpen={isAddPartOpen}
         onClose={() => setIsAddPartOpen(false)}
@@ -650,6 +714,130 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         defaultAddToTotal={isRetiroPhase}
         onSuccess={onRefresh}
       />
-    </div>
+
+      {/* Mini-Mostrador de Accesorios / Productos sin salir de Listo para Retiro */}
+      <QuickAccessoryModal
+        isOpen={isQuickAccessoryOpen}
+        onClose={() => setIsQuickAccessoryOpen(false)}
+        ticketNumber={order.ticketNumber}
+        onSuccess={() => {
+          onRefresh?.();
+          flashToast('Accesorio(s) añadido(s) al ticket. Total y saldo actualizados.');
+        }}
+      />
+
+      {/* Modal de Absorción por Abandono (> 90 días): Precio editable / Uso personal + Check Inventario */}
+      {isAbandonModalOpen && (
+        <div
+          className="fixed inset-0 z-[75] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsAbandonModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md bg-[#0D121F] border border-purple-500/40 rounded-2xl p-5 space-y-4 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-[#1E293B]">
+              <h4 className="text-sm font-extrabold text-white flex items-center gap-2">
+                <AlertTriangle size={16} className="text-purple-400" />
+                <span>Absorber Equipo #{order.ticketNumber}</span>
+              </h4>
+              <button
+                type="button"
+                onClick={() => setIsAbandonModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X size={15} />
+              </button>
+            </div>
+
+            <p className="text-[#94A3B8]">
+              Destino del <strong className="text-white">{order.device?.brand} {order.device?.model}</strong> ({order.daysInWorkshop || 90} días en taller):
+            </p>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setAbandonMode('SALE')}
+                className={`py-2.5 px-3 rounded-xl border font-bold transition cursor-pointer ${
+                  abandonMode === 'SALE'
+                    ? 'bg-purple-500/20 border-purple-400 text-purple-200'
+                    : 'bg-[#080B11] border-[#1E293B] text-slate-400 hover:text-white'
+                }`}
+              >
+                💰 Para Venta (Activo)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAbandonMode('PERSONAL');
+                  setAbandonAddToInventory(false);
+                }}
+                className={`py-2.5 px-3 rounded-xl border font-bold transition cursor-pointer ${
+                  abandonMode === 'PERSONAL'
+                    ? 'bg-cyan-500/20 border-[#00E5FF] text-[#00E5FF]'
+                    : 'bg-[#080B11] border-[#1E293B] text-slate-400 hover:text-white'
+                }`}
+              >
+                📱 Uso Personal / Taller
+              </button>
+            </div>
+
+            {abandonMode === 'SALE' ? (
+              <div className="space-y-3">
+                <div>
+                  <label className="block font-bold text-[#94A3B8] mb-1">
+                    Precio de Venta como Activo (Bs.)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={abandonPrice}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => setAbandonPrice(e.target.value === '' ? '' : parseFloat(e.target.value))}
+                    className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-purple-400 rounded-xl text-white font-mono font-bold text-sm outline-none"
+                  />
+                </div>
+
+                <label className="flex items-start gap-2.5 p-3 rounded-xl bg-[#080B11] border border-[#1E293B] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={abandonAddToInventory}
+                    onChange={(e) => setAbandonAddToInventory(e.target.checked)}
+                    className="accent-[#00E5FF] mt-0.5"
+                  />
+                  <span className="text-[11px] text-slate-300 leading-snug">
+                    <strong className="text-white">También crear este equipo en Inventario</strong> (stock: 1 un.) para poder venderlo directamente en Venta Mostrador.
+                  </span>
+                </label>
+              </div>
+            ) : (
+              <p className="p-3 rounded-xl bg-cyan-500/10 border border-cyan-500/25 text-cyan-200 text-[11px]">
+                Se registrará con precio de venta <strong>Bs. 0.00</strong> (uso personal o repuestos internos del taller) sin ingresarlo al catálogo de venta.
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#1E293B]">
+              <button
+                type="button"
+                onClick={() => setIsAbandonModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-[#131926] border border-[#1E293B] text-slate-300 font-bold cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmAbandon}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-rose-600 hover:brightness-110 text-white font-extrabold cursor-pointer"
+              >
+                Confirmar Absorción
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 };

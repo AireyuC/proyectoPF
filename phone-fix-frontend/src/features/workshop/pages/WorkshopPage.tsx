@@ -5,13 +5,13 @@ import {
   RefreshCw,
   List,
   LayoutGrid,
-  CheckCircle2,
-  MessageCircle
+  CheckCircle2
 } from 'lucide-react';
 import { GET_REPAIR_ORDERS } from '../../../api/graphql';
-import { formatMoney, createWhatsAppLink } from '../../../utils/format';
+import { formatMoney } from '../../../utils/format';
 import { RepairDetailModal } from '../components/RepairDetailModal';
 import { WorkshopTableView } from '../components/WorkshopTableView';
+import { WhatsAppActionButton } from '../../../components/common/WhatsAppActionButton';
 
 type WorkshopPhase = 'DIAGNOSTICO' | 'ESPERA' | 'REPARACION' | 'RETIRO' | 'ENTREGADOS' | 'TODOS';
 
@@ -313,19 +313,14 @@ export const WorkshopPage: React.FC = () => {
                   <span className="font-mono font-bold text-[#00E5FF]">
                     Saldo: {formatMoney(order.remainingBalance)}
                   </span>
-                  <a
-                    href={createWhatsAppLink(
-                      order.clientPhone,
-                      `Hola ${order.clientName}, te escribimos de PhoneFix sobre tu ticket #${order.ticketNumber}.`
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    className="p-1.5 rounded-lg bg-[#10B981]/15 text-[#10B981] hover:bg-[#10B981]/25"
+                  <WhatsAppActionButton
+                    phonePrimary={order.clientPhone}
+                    phoneReference={order.clientPhoneReference}
+                    message={`Hola ${order.clientName}, te escribimos de PhoneFix sobre tu ticket #${order.ticketNumber}.`}
+                    iconSize={13}
+                    className="p-1.5 rounded-lg bg-[#10B981]/15 text-[#10B981] hover:bg-[#10B981]/25 inline-flex items-center gap-0.5 cursor-pointer"
                     title="WhatsApp"
-                  >
-                    <MessageCircle size={13} />
-                  </a>
+                  />
                 </div>
               </div>
             </div>

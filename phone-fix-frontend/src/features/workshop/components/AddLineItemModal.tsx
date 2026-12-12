@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { X, Store, ShoppingBag, Plus, RefreshCw, Lock, Search, Check, Clock, Package } from 'lucide-react';
-import { ADD_REPAIR_PART, GET_SUPPLIERS, GET_PRODUCTS, GET_CURRENT_CASH_SESSION } from '../../../api/graphql';
+import { ADD_REPAIR_PART, GET_SUPPLIERS, GET_PRODUCTS, GET_CURRENT_CASH_SESSION, GET_SUPPLIER_PARTS_LEDGER } from '../../../api/graphql';
 import { SupplierModal } from './SupplierModal';
 
 interface AddLineItemModalProps {
@@ -58,6 +58,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
   const isCajaOpen = sessionData?.currentCashSession && sessionData.currentCashSession.status === 'ABIERTA';
 
   const [addPartMutation, { loading }] = useMutation<any>(ADD_REPAIR_PART, {
+    refetchQueries: [{ query: GET_SUPPLIER_PARTS_LEDGER }],
     onCompleted: () => {
       onSuccess?.();
       onClose();
@@ -112,7 +113,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
     }
   };
 
-  const requiresOpenCashNow = isPaid && Number(cost || 0) > 0;
+  const requiresOpenCashNow = sourceType === 'EXTERNAL' && isPaid && Number(cost || 0) > 0;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -128,6 +129,11 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
       return;
     }
 
+    if (sourceType === 'EXTERNAL' && Number(cost || 0) <= 0) {
+      setErrorMsg('Para una compra externa / caseta debes ingresar el "Costo Compra / Caseta (Bs.)" mayor a 0 para que se refleje y calcule en Deudas & Casetas.');
+      return;
+    }
+
     addPartMutation({
       variables: {
         input: {
@@ -139,7 +145,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
           price: Number(price || 0),
           supplierId: sourceType === 'EXTERNAL' ? supplierId : null,
           paymentMethod: paymentMethod,
-          isPaid: sourceType === 'EXTERNAL' ? isPaid : (Number(cost || 0) > 0 ? isPaid : false),
+          isPaid: sourceType === 'EXTERNAL' ? isPaid : false,
           addsToTotal
         }
       }
@@ -392,17 +398,29 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
           {/* Costo vs Precio */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
-              <label className="text-[#94A3B8] font-semibold">Costo Compra / Caseta (Bs.)</label>
+              <label className="text-[#94A3B8] font-semibold">
+                Costo Compra / Caseta (Bs.) {sourceType === 'EXTERNAL' && <span className="text-amber-400">*</span>}
+              </label>
               <input
                 type="number"
                 min="0"
                 step="0.5"
+                required={sourceType === 'EXTERNAL'}
                 value={cost}
                 onFocus={e => e.target.select()}
                 onChange={e => setCost(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
+                className={`w-full px-3 py-2 bg-[#131926] border rounded-xl text-white outline-none ${
+                  sourceType === 'EXTERNAL'
+                    ? 'border-amber-500/50 focus:border-amber-400 font-bold'
+                    : 'border-[#1E293B] focus:border-[#00E5FF]'
+                }`}
                 placeholder="0.00"
               />
+              {sourceType === 'EXTERNAL' && (
+                <p className="text-[10px] text-amber-300/80">
+                  {isPaid ? 'Se descontará de caja hoy' : 'Se sumará automáticamente a Deudas & Casetas'}
+                </p>
+              )}
             </div>
             <div className="space-y-1.5">
               <label className="text-[#94A3B8] font-semibold">Precio al Cliente (Bs.)</label>
@@ -419,8 +437,8 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
             </div>
           </div>
 
-          {/* Switch de Estado de Pago (Contado Efectivo/QR vs Pendiente/Deuda) */}
-          {(sourceType === 'EXTERNAL' || Number(cost || 0) > 0) && (
+          {/* Switch de Estado de Pago: SOLO para Compras Externas / Caseta (nunca para Stock Propio) */}
+          {sourceType === 'EXTERNAL' ? (
             <div className={`p-3 rounded-xl border space-y-2.5 transition-all ${
               isPaid
                 ? 'bg-emerald-500/10 border-emerald-500/35'
@@ -493,6 +511,10 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+          ) : (
+            <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-300">
+              ✓ <strong>Stock Propio:</strong> descuenta inventario y calcula tu margen de ganancia, sin generar deuda ni salida de caja hoy.
             </div>
           )}
 

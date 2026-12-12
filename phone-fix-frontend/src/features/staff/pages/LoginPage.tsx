@@ -9,7 +9,7 @@ import phoneFixLogo from '../../../assets/logo_phonefix.png';
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const { login } = useAuth();
-  
+
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -40,19 +40,19 @@ export const LoginPage: React.FC = () => {
 
   return (
     <div className="relative flex min-h-screen min-h-dvh items-center justify-center overflow-hidden bg-[#080B11] text-white p-4">
-      
+
       {/* Background Cyber Ambient Lights */}
       <div className="absolute top-1/4 left-1/3 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] bg-[#00E5FF]/10 rounded-full blur-[140px] pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/3 w-[450px] h-[450px] bg-[#3B82F6]/10 rounded-full blur-[140px] pointer-events-none" />
-      
+
       {/* Subtle Grid overlay */}
-      <div 
+      <div
         className="absolute inset-0 bg-[linear-gradient(to_right,#1E293B15_1px,transparent_1px),linear-gradient(to_bottom,#1E293B15_1px,transparent_1px)] bg-[size:40px_40px] pointer-events-none"
       />
 
       {/* Main Login Card */}
       <div className="relative z-10 w-full max-w-md bg-[#0D121F]/90 backdrop-blur-2xl border border-[#1E293B] p-8 md:p-10 rounded-3xl shadow-2xl shadow-black/80 glow-cyan-subtle">
-        
+
         {/* Header Branding */}
         <div className="text-center mb-7 flex flex-col items-center">
           <img
@@ -60,14 +60,14 @@ export const LoginPage: React.FC = () => {
             alt="PhoneFix"
             className="w-44 sm:w-52 h-auto object-contain mb-3 select-none drop-shadow-[0_0_22px_rgba(0,229,255,0.28)]"
           />
-          <p className="text-xs font-semibold uppercase tracking-widest text-[#94A3B8] flex items-center gap-1.5 mt-1">
+          <p className="text-xs font-semibold uppe  rcase tracking-widest text-[#94A3B8] flex items-center gap-1.5 mt-1">
             <ShieldCheck size={14} className="text-[#00E5FF]" />
-            Sistema de Taller & Punto de Venta
+            Sistema Administrativo De Taller De Celulares
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5">
-          
+
           {/* Input Usuario */}
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-[#94A3B8] tracking-wider uppercase ml-1">
@@ -83,7 +83,7 @@ export const LoginPage: React.FC = () => {
                 onChange={(e) => setUsername(e.target.value)}
                 autoComplete="username"
                 className="w-full pl-11 pr-4 py-3 bg-[#131926] border border-[#1E293B] rounded-xl focus:border-[#00E5FF] focus:ring-1 focus:ring-[#00E5FF] outline-none transition-all text-white placeholder-[#64748B] text-sm"
-                placeholder="Ej. aireyu o usser"
+                placeholder="Ingrese Su Usuario"
               />
             </div>
           </div>
@@ -132,7 +132,7 @@ export const LoginPage: React.FC = () => {
               )}
             </button>
           </div>
-          
+
         </form>
 
         <div className="mt-8 pt-4 border-t border-[#1E293B] text-center">
@@ -142,7 +142,7 @@ export const LoginPage: React.FC = () => {
         </div>
 
       </div>
-    
+
     </div>
   );
 };

@@ -132,6 +132,12 @@ export const OrderReferenceSidebar: React.FC<OrderReferenceSidebarProps> = ({
             <span className="text-[#94A3B8]">Celular</span>
             <strong className="text-slate-200 font-mono text-right">{order.clientPhone}</strong>
           </div>
+          {order.clientPhoneReference && (
+            <div className="flex justify-between gap-2">
+              <span className="text-[#94A3B8]">Referencia</span>
+              <strong className="text-cyan-300 font-mono text-right">{order.clientPhoneReference}</strong>
+            </div>
+          )}
           <div className="flex justify-between gap-2">
             <span className="text-[#94A3B8]">Ingreso</span>
             <span className="text-slate-300 font-mono text-[11px]">
@@ -249,7 +255,10 @@ export const OrderReferenceSidebar: React.FC<OrderReferenceSidebarProps> = ({
       {lightboxPhoto && (
         <div
           className="fixed inset-0 z-[90] bg-black/90 backdrop-blur-sm flex items-center justify-center p-4"
-          onClick={() => setLightboxPhoto(null)}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (e.target === e.currentTarget) setLightboxPhoto(null);
+          }}
         >
           <div
             className="relative max-w-3xl w-full bg-[#0D121F] border border-[#1E293B] rounded-2xl overflow-hidden shadow-2xl"

@@ -119,24 +119,22 @@ export const DeviceColorSelector: React.FC<DeviceColorSelectorProps> = ({
       {/* Botón Desplegable (Trigger) */}
       <div
         onClick={() => !disabled && setIsOpen(prev => !prev)}
-        className={`w-full min-h-[42px] px-3.5 py-2 bg-[#131926] border rounded-xl flex items-center justify-between gap-2 transition-all cursor-pointer select-none ${
-          disabled
+        className={`w-full min-h-[42px] px-3.5 py-2 bg-[#131926] border rounded-xl flex items-center justify-between gap-2 transition-all cursor-pointer select-none ${disabled
             ? 'opacity-50 cursor-not-allowed border-[#1E293B]'
             : isOpen
-            ? 'border-[#00E5FF] shadow-lg shadow-[#00E5FF]/10 ring-1 ring-[#00E5FF]/30'
-            : value
-            ? 'border-[#334155] hover:border-[#00E5FF]/60'
-            : 'border-[#1E293B] hover:border-[#334155]'
-        }`}
+              ? 'border-[#00E5FF] shadow-lg shadow-[#00E5FF]/10 ring-1 ring-[#00E5FF]/30'
+              : value
+                ? 'border-[#334155] hover:border-[#00E5FF]/60'
+                : 'border-[#1E293B] hover:border-[#334155]'
+          }`}
       >
         <div className="flex items-center gap-2.5 min-w-0">
           {value ? (
             <>
               {/* Círculo indicador de color */}
               <span
-                className={`w-4 h-4 rounded-full shrink-0 shadow-sm transition-transform ${
-                  selectedSwatch?.darkBorder ? 'border border-[#475569]' : ''
-                }`}
+                className={`w-4 h-4 rounded-full shrink-0 shadow-sm transition-transform ${selectedSwatch?.darkBorder ? 'border border-[#475569]' : ''
+                  }`}
                 style={{
                   backgroundColor: selectedSwatch ? selectedSwatch.hex : '#64748B'
                 }}
@@ -168,9 +166,8 @@ export const DeviceColorSelector: React.FC<DeviceColorSelectorProps> = ({
           )}
           <ChevronDown
             size={16}
-            className={`text-[#94A3B8] transition-transform duration-200 ${
-              isOpen ? 'rotate-180 text-[#00E5FF]' : ''
-            }`}
+            className={`text-[#94A3B8] transition-transform duration-200 ${isOpen ? 'rotate-180 text-[#00E5FF]' : ''
+              }`}
           />
         </div>
       </div>
@@ -221,17 +218,15 @@ export const DeviceColorSelector: React.FC<DeviceColorSelectorProps> = ({
                       type="button"
                       key={swatch.name}
                       onClick={() => handleSelectColor(swatch.name)}
-                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-xs transition-all cursor-pointer border ${
-                        isSelected
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-left text-xs transition-all cursor-pointer border ${isSelected
                           ? 'bg-[#00E5FF]/15 text-white border-[#00E5FF] shadow-sm font-bold'
                           : 'bg-[#131926]/80 text-[#CBD5E1] border-[#1E293B] hover:border-[#334155] hover:bg-[#1E293B]'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
-                          className={`w-3.5 h-3.5 rounded-full shrink-0 shadow-sm ${
-                            swatch.darkBorder ? 'border border-[#475569]' : ''
-                          }`}
+                          className={`w-3.5 h-3.5 rounded-full shrink-0 shadow-sm ${swatch.darkBorder ? 'border border-[#475569]' : ''
+                            }`}
                           style={{ backgroundColor: swatch.hex }}
                         />
                         <span className="truncate text-[11px]">{swatch.name}</span>
@@ -249,7 +244,7 @@ export const DeviceColorSelector: React.FC<DeviceColorSelectorProps> = ({
           {/* Sección de Color Manual / Personalizado */}
           <div className="pt-2.5 border-t border-[#1E293B] space-y-2">
             <span className="text-[10px] text-[#94A3B8] font-medium block">
-              ¿Otro color o personalización manual?
+              Otro Color
             </span>
             <form onSubmit={handleApplyCustom} className="flex items-center gap-2">
               <input

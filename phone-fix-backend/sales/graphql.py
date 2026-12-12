@@ -96,6 +96,8 @@ class SaleType:
     user_name: str
     payment_cash: float
     payment_qr: float
+    discount: float
+    discount_notes: Optional[str]
     total: float
     receipt_minio_key: Optional[str]
     created_at: str
@@ -108,6 +110,8 @@ class SaleType:
             user_name=s.user.username if s.user else "Anónimo",
             payment_cash=float(s.payment_cash),
             payment_qr=float(s.payment_qr),
+            discount=float(getattr(s, 'discount', 0) or 0),
+            discount_notes=getattr(s, 'discount_notes', None),
             total=float(s.total),
             receipt_minio_key=s.receipt_minio_key,
             created_at=s.created_at.isoformat() if s.created_at else "",
@@ -280,6 +284,8 @@ class CreateSaleInput:
     payment_cash: float
     payment_qr: float
     items: List[SaleItemInput]
+    discount: float = 0.0
+    discount_notes: Optional[str] = None
     receipt_minio_key: Optional[str] = None
 
 @strawberry.input
@@ -478,7 +484,12 @@ class SalesQuery:
                 qr_out=0.0,
                 net_amount=c_in + q_in,
                 user_or_tech=s.user.username if s.user else "Cajero",
-                notes=f"{s.items.count()} producto(s)"
+                notes=(
+                    f"{s.items.count()} producto(s) • Desc: -Bs. {float(s.discount):.2f}"
+                    + (f" ({s.discount_notes})" if getattr(s, 'discount_notes', None) else "")
+                    if float(getattr(s, 'discount', 0) or 0) > 0
+                    else f"{s.items.count()} producto(s)"
+                )
             ))
 
         # 2. Señas de Taller (RepairOrder)
@@ -978,27 +989,34 @@ class SalesMutation:
         user = require_perm(info, "ventas.pos.vender", "ventas.pos.venta_libre")
         assert_cash_session_open()
 
-        if input.payment_cash < 0 or input.payment_qr < 0:
-            raise ValueError("Los montos de pago no pueden ser negativos.")
+        if input.payment_cash < 0 or input.payment_qr < 0 or (input.discount or 0) < 0:
+            raise ValueError("Los montos de pago o descuento no pueden ser negativos.")
         if not input.items:
             raise ValueError("Debe agregar al menos un producto para registrar la venta.")
 
         payment_cash = Decimal(str(input.payment_cash))
         payment_qr = Decimal(str(input.payment_qr))
+        discount = Decimal(str(input.discount or 0))
         total = payment_cash + payment_qr
 
         items_expected_total = sum(
             (Decimal(str(it.unit_price)) * Decimal(str(it.quantity)) for it in input.items),
             Decimal('0')
         )
-        if abs(total - items_expected_total) > Decimal('0.05'):
-            raise ValueError(f"El pago total (Bs. {total:.2f}) no coincide con la suma de los ítems (Bs. {items_expected_total:.2f}).")
+        if discount > items_expected_total:
+            raise ValueError(f"El descuento (Bs. {discount:.2f}) no puede superar el subtotal (Bs. {items_expected_total:.2f}).")
+
+        expected_net = items_expected_total - discount
+        if abs(total - expected_net) > Decimal('0.05'):
+            raise ValueError(f"El pago total (Bs. {total:.2f}) no coincide con el neto a cobrar (Bs. {expected_net:.2f}).")
 
         with transaction.atomic():
             sale = Sale.objects.create(
                 user=user,
                 payment_cash=payment_cash,
                 payment_qr=payment_qr,
+                discount=discount,
+                discount_notes=input.discount_notes.strip() if input.discount_notes and input.discount_notes.strip() else None,
                 total=total,
                 receipt_minio_key=input.receipt_minio_key
             )
@@ -1038,7 +1056,7 @@ class SalesMutation:
                     sale=sale,
                     product=product,
                     is_manual_entry=item_in.is_manual_entry,
-                    custom_name=item_in.custom_name,
+                    custom_name=(item_in.custom_name.strip() if item_in.custom_name else (product.name if product else None)),
                     save_to_catalog=item_in.save_to_catalog,
                     quantity=item_in.quantity,
                     unit_price=Decimal(str(item_in.unit_price)),

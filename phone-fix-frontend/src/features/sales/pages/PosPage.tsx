@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { 
   Search, 
@@ -16,9 +16,16 @@ import {
   Lock,
   KeyRound,
   Eye,
-  ShieldAlert
+  ShieldAlert,
+  Wrench
 } from 'lucide-react';
-import { GET_PRODUCTS, CREATE_SALE, GET_CURRENT_CASH_SESSION } from '../../../api/graphql';
+import {
+  GET_PRODUCTS,
+  CREATE_SALE,
+  GET_CURRENT_CASH_SESSION,
+  GET_REPAIR_ORDERS,
+  ADD_REPAIR_PART
+} from '../../../api/graphql';
 import { formatMoney } from '../../../utils/format';
 import { Can } from '../../../components/auth/Can';
 import { useAuth } from '../../../context/AuthContext';
@@ -36,8 +43,18 @@ interface CartItem {
 
 export const PosPage: React.FC = () => {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTicketParam = searchParams.get('ticket') || '';
   const isAdmin = user?.role === 'ADMIN' || (user as any)?.isSuperuser;
   const [adminViewOnlyMode, setAdminViewOnlyMode] = useState(false);
+
+  // Destino del carrito: Venta Independiente (cobro inmediato) vs Cargar a Ticket Abierto
+  const [cartTargetMode, setCartTargetMode] = useState<'DIRECT' | 'TICKET'>(
+    initialTicketParam ? 'TICKET' : 'DIRECT'
+  );
+  const [targetTicketNumber, setTargetTicketNumber] = useState<string>(initialTicketParam);
+  const [attachingToTicket, setAttachingToTicket] = useState(false);
+  const [ticketAttachResult, setTicketAttachResult] = useState<{ ticket: string; count: number; total: number } | null>(null);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -52,10 +69,13 @@ export const PosPage: React.FC = () => {
   const [manualCost, setManualCost] = useState<number | ''>(0);
   const [manualSaveCatalog, setManualSaveCatalog] = useState(false);
 
-  // Formulario Cobro Bicanal
+  // Formulario Cobro Bicanal + Descuento Opcional
   const [payCash, setPayCash] = useState<number | ''>(0);
   const [payQr, setPayQr] = useState<number | ''>(0);
   const [cashReceived, setCashReceived] = useState<number | ''>(0);
+  const [hasDiscount, setHasDiscount] = useState(false);
+  const [discountAmount, setDiscountAmount] = useState<number | ''>(0);
+  const [discountNotes, setDiscountNotes] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
 
   // GraphQL
@@ -71,12 +91,64 @@ export const PosPage: React.FC = () => {
   });
   const isCajaOpen = sessionData?.currentCashSession && sessionData.currentCashSession.status === 'ABIERTA';
 
+  const { data: openOrdersData } = useQuery<any>(GET_REPAIR_ORDERS, {
+    skip: cartTargetMode !== 'TICKET',
+    fetchPolicy: 'network-only'
+  });
+
+  const openOrders = useMemo(() => {
+    const list: any[] = openOrdersData?.repairOrders || [];
+    return list.filter(
+      (o) => !['ENTREGADO_REPARADO', 'ENTREGADO_SIN_REPARAR', 'DECLARADO_ABANDONO'].includes(o.status)
+    );
+  }, [openOrdersData]);
+
   const [createSaleMutation, { loading: creatingSale }] = useMutation<any>(CREATE_SALE);
+  const [addRepairPartMutation] = useMutation<any>(ADD_REPAIR_PART);
+
+  const handleAttachCartToTicket = async () => {
+    if (!targetTicketNumber || cart.length === 0) return;
+    setAttachingToTicket(true);
+    setTicketAttachResult(null);
+    try {
+      let units = 0;
+      for (const item of cart) {
+        for (let i = 0; i < item.qty; i++) {
+          await addRepairPartMutation({
+            variables: {
+              input: {
+                ticketNumber: targetTicketNumber,
+                sourceType: 'INTERNAL',
+                productId: item.isManual ? null : Number(item.productId),
+                name: item.name,
+                cost: Number(item.cost || 0),
+                price: Number(item.price || 0),
+                supplierId: null,
+                isPaid: false,
+                paymentMethod: 'EFECTIVO',
+                addsToTotal: true,
+              },
+            },
+          });
+          units += 1;
+        }
+      }
+      setTicketAttachResult({ ticket: targetTicketNumber, count: units, total: totalAmount });
+      setCart([]);
+      refetch();
+    } catch (err: any) {
+      alert(err.message || 'No se pudieron cargar los productos al ticket.');
+    } finally {
+      setAttachingToTicket(false);
+    }
+  };
 
   const products = productsData?.products || [];
 
   // Totales del carrito
   const totalAmount = cart.reduce((acc, item) => acc + (item.price * item.qty), 0);
+  const effectiveDiscount = hasDiscount ? Math.min(totalAmount, Math.max(0, Number(discountAmount || 0))) : 0;
+  const netCheckoutTotal = Math.max(0, Number((totalAmount - effectiveDiscount).toFixed(2)));
 
   const addToCart = (prod: any) => {
     if (prod.isStockManaged && prod.stock <= 0) {
@@ -156,6 +228,9 @@ export const PosPage: React.FC = () => {
       alert('Operación bloqueada: La caja diaria se encuentra CERRADA o en Modo Consulta. Debe realizar la Apertura de Caja antes de cobrar ventas.');
       return;
     }
+    setHasDiscount(false);
+    setDiscountAmount(0);
+    setDiscountNotes('');
     setPayCash(totalAmount);
     setPayQr(0);
     setCashReceived(totalAmount);
@@ -176,8 +251,8 @@ export const PosPage: React.FC = () => {
     const qr = Number(payQr || 0);
     const paidSum = cash + qr;
 
-    if (Math.abs(paidSum - totalAmount) > 0.01) {
-      setCheckoutError(`La suma de Efectivo + QR (Bs. ${paidSum.toFixed(2)}) debe coincidir con el total (Bs. ${totalAmount.toFixed(2)}).`);
+    if (Math.abs(paidSum - netCheckoutTotal) > 0.01) {
+      setCheckoutError(`La suma de Efectivo + QR (Bs. ${paidSum.toFixed(2)}) debe coincidir con el neto a cobrar (Bs. ${netCheckoutTotal.toFixed(2)}).`);
       return;
     }
 
@@ -197,6 +272,8 @@ export const PosPage: React.FC = () => {
           input: {
             paymentCash: cash,
             paymentQr: qr,
+            discount: effectiveDiscount,
+            discountNotes: hasDiscount && discountNotes.trim() ? discountNotes.trim() : null,
             items: itemsPayload
           }
         }
@@ -403,20 +480,95 @@ export const PosPage: React.FC = () => {
       <div className="w-full lg:w-96 bg-[#0D121F] border border-[#1E293B] rounded-2xl p-5 flex flex-col justify-between shrink-0 space-y-4">
         
         {/* Cabecera Carrito */}
-        <div className="flex items-center justify-between pb-3 border-b border-[#1E293B]">
-          <div className="flex items-center gap-2">
-            <ShoppingCart size={18} className="text-[#00E5FF]" />
-            <h3 className="text-sm font-bold text-white uppercase tracking-wider">
-              Carrito ({cart.reduce((a, b) => a + b.qty, 0)})
-            </h3>
+        <div className="space-y-3 pb-3 border-b border-[#1E293B]">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ShoppingCart size={18} className="text-[#00E5FF]" />
+              <h3 className="text-sm font-bold text-white uppercase tracking-wider">
+                Carrito ({cart.reduce((a, b) => a + b.qty, 0)})
+              </h3>
+            </div>
+            {cart.length > 0 && (
+              <button
+                onClick={() => setCart([])}
+                className="text-[11px] text-[#64748B] hover:text-[#EF4444] transition-colors cursor-pointer"
+              >
+                Vaciar
+              </button>
+            )}
           </div>
-          {cart.length > 0 && (
+
+          {/* Selector Destino: Venta Independiente vs Cargar a Ticket Abierto */}
+          <div className="grid grid-cols-2 gap-1 p-1 bg-[#080B11] border border-[#1E293B] rounded-xl text-[11px] font-bold">
             <button
-              onClick={() => setCart([])}
-              className="text-[11px] text-[#64748B] hover:text-[#EF4444] transition-colors cursor-pointer"
+              type="button"
+              onClick={() => {
+                setCartTargetMode('DIRECT');
+                setSearchParams({});
+              }}
+              className={`py-1.5 rounded-lg transition cursor-pointer ${
+                cartTargetMode === 'DIRECT'
+                  ? 'bg-[#00E5FF]/20 text-[#00E5FF]'
+                  : 'text-slate-400 hover:text-white'
+              }`}
             >
-              Vaciar
+              🛒 Venta Directa
             </button>
+            <button
+              type="button"
+              onClick={() => setCartTargetMode('TICKET')}
+              className={`py-1.5 rounded-lg transition cursor-pointer flex items-center justify-center gap-1 ${
+                cartTargetMode === 'TICKET'
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Wrench size={11} /> Cargar a Ticket
+            </button>
+          </div>
+
+          {cartTargetMode === 'TICKET' && (
+            <div className="space-y-1.5 text-xs">
+              <label className="block text-[10px] font-bold uppercase text-amber-300">
+                Ticket Abierto de Taller
+              </label>
+              <select
+                value={targetTicketNumber}
+                onChange={(e) => {
+                  setTargetTicketNumber(e.target.value);
+                  if (e.target.value) setSearchParams({ ticket: e.target.value });
+                  else setSearchParams({});
+                }}
+                className="w-full px-3 py-2 bg-[#080B11] border border-amber-500/40 focus:border-[#00E5FF] rounded-xl text-white text-xs outline-none cursor-pointer"
+              >
+                <option value="">-- Seleccionar ticket abierto --</option>
+                {openOrders.map((o: any) => (
+                  <option key={o.id} value={o.ticketNumber}>
+                    #{o.ticketNumber} • {o.device?.brand} {o.device?.model} ({o.clientName})
+                  </option>
+                ))}
+              </select>
+              <p className="text-[10px] text-[#94A3B8]">
+                Se sumará al total del ticket y se cobrará junto con la reparación al retirar.
+              </p>
+            </div>
+          )}
+
+          {ticketAttachResult && (
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/35 text-xs space-y-1.5">
+              <div className="font-bold text-emerald-300 flex items-center gap-1.5">
+                <CheckCircle2 size={14} />
+                <span>
+                  {ticketAttachResult.count} ítem(s) cargado(s) al Ticket #{ticketAttachResult.ticket} (+{formatMoney(ticketAttachResult.total)})
+                </span>
+              </div>
+              <Link
+                to="/taller"
+                className="inline-block text-[11px] font-extrabold text-[#00E5FF] hover:underline"
+              >
+                Ir a Taller Activo para cobrar →
+              </Link>
+            </div>
           )}
         </div>
 
@@ -475,36 +627,61 @@ export const PosPage: React.FC = () => {
           )}
         </div>
 
-        {/* Totales y Botón Cobrar */}
+        {/* Totales y Botón Cobrar o Cargar a Ticket */}
         <div className="pt-3 border-t border-[#1E293B] space-y-3">
           <div className="flex justify-between items-center text-sm">
-            <span className="text-[#94A3B8]">Total a Cobrar:</span>
+            <span className="text-[#94A3B8]">
+              {cartTargetMode === 'TICKET' ? 'Total a Sumar al Ticket:' : 'Total a Cobrar:'}
+            </span>
             <span className="text-xl font-extrabold text-[#00E5FF]">
               {formatMoney(totalAmount)}
             </span>
           </div>
 
-          <button
-            onClick={handleOpenCheckout}
-            disabled={cart.length === 0 || !isCajaOpen}
-            className={`w-full py-3.5 font-extrabold rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all text-sm ${
-              !isCajaOpen
-                ? 'bg-red-500/20 text-red-400 border border-red-500/30 cursor-not-allowed opacity-60'
-                : 'bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] shadow-[#00E5FF]/20 cursor-pointer disabled:opacity-40'
-            }`}
-          >
-            {!isCajaOpen ? (
-              <>
-                <Lock size={16} />
-                Caja Cerrada - Cobro Bloqueado
-              </>
-            ) : (
-              <>
-                <DollarSign size={18} />
-                Cobrar Venta
-              </>
-            )}
-          </button>
+          {cartTargetMode === 'TICKET' ? (
+            <button
+              type="button"
+              onClick={handleAttachCartToTicket}
+              disabled={cart.length === 0 || !targetTicketNumber || attachingToTicket}
+              className="w-full py-3.5 font-extrabold rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all text-sm bg-gradient-to-r from-amber-400 to-amber-500 hover:brightness-110 active:scale-[0.99] text-[#080B11] cursor-pointer disabled:opacity-40"
+            >
+              {attachingToTicket ? (
+                <>
+                  <RefreshCw size={16} className="animate-spin" />
+                  Cargando al Ticket...
+                </>
+              ) : (
+                <>
+                  <Wrench size={16} />
+                  {targetTicketNumber
+                    ? `Cargar al Ticket #${targetTicketNumber}`
+                    : 'Selecciona un Ticket Abierto'}
+                </>
+              )}
+            </button>
+          ) : (
+            <button
+              onClick={handleOpenCheckout}
+              disabled={cart.length === 0 || !isCajaOpen}
+              className={`w-full py-3.5 font-extrabold rounded-xl shadow-lg flex items-center justify-center gap-2 transition-all text-sm ${
+                !isCajaOpen
+                  ? 'bg-red-500/20 text-red-400 border border-red-500/30 cursor-not-allowed opacity-60'
+                  : 'bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] shadow-[#00E5FF]/20 cursor-pointer disabled:opacity-40'
+              }`}
+            >
+              {!isCajaOpen ? (
+                <>
+                  <Lock size={16} />
+                  Caja Cerrada - Cobro Bloqueado
+                </>
+              ) : (
+                <>
+                  <DollarSign size={18} />
+                  Cobrar Venta
+                </>
+              )}
+            </button>
+          )}
         </div>
 
       </div>
@@ -606,8 +783,70 @@ export const PosPage: React.FC = () => {
             )}
 
             <div className="p-4 bg-[#131926] rounded-2xl border border-[#1E293B] text-center space-y-1">
-              <span className="text-xs text-[#94A3B8]">Total a Liquidar</span>
-              <p className="text-3xl font-extrabold text-[#00E5FF]">{formatMoney(totalAmount)}</p>
+              <span className="text-xs text-[#94A3B8]">
+                {effectiveDiscount > 0 ? `Subtotal ${formatMoney(totalAmount)} − Desc. ${formatMoney(effectiveDiscount)}` : 'Total a Liquidar'}
+              </span>
+              <p className="text-3xl font-extrabold text-[#00E5FF]">{formatMoney(netCheckoutTotal)}</p>
+            </div>
+
+            {/* Switch Descuento Opcional */}
+            <div className="p-3 bg-[#131926] border border-[#1E293B] rounded-xl space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-white">Aplicar Descuento</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !hasDiscount;
+                    setHasDiscount(next);
+                    if (!next) {
+                      setDiscountAmount(0);
+                      setDiscountNotes('');
+                      setPayCash(totalAmount);
+                      setPayQr(0);
+                      setCashReceived(totalAmount);
+                    }
+                  }}
+                  className={`relative inline-flex h-5 w-10 items-center rounded-full transition-colors cursor-pointer ${
+                    hasDiscount ? 'bg-amber-400' : 'bg-[#334155]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                      hasDiscount ? 'translate-x-5' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+              {hasDiscount && (
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <input
+                    type="number"
+                    min="0"
+                    max={totalAmount}
+                    step="0.5"
+                    value={discountAmount}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => {
+                      const v = e.target.value === '' ? '' : parseFloat(e.target.value);
+                      setDiscountAmount(v);
+                      const d = Math.min(totalAmount, Math.max(0, Number(v || 0)));
+                      const nextNet = Math.max(0, Number((totalAmount - d).toFixed(2)));
+                      setPayCash(nextNet);
+                      setPayQr(0);
+                      setCashReceived(nextNet);
+                    }}
+                    placeholder="Monto Bs."
+                    className="w-full px-2.5 py-1.5 bg-[#080B11] border border-amber-500/40 rounded-lg text-amber-300 font-mono font-bold outline-none"
+                  />
+                  <input
+                    type="text"
+                    value={discountNotes}
+                    onChange={(e) => setDiscountNotes(e.target.value)}
+                    placeholder="Motivo (opcional)"
+                    className="w-full px-2.5 py-1.5 bg-[#080B11] border border-[#1E293B] rounded-lg text-white outline-none"
+                  />
+                </div>
+              )}
             </div>
 
             <form onSubmit={handleProcessSale} className="space-y-4 text-xs">

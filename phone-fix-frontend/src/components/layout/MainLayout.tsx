@@ -9,19 +9,20 @@ import {
   LogOut,
   Menu,
   X,
-  Zap,
   Activity,
   BookOpen,
   Receipt,
   ShieldCheck,
   Store,
   CreditCard,
+  BarChart3,
   ChevronLeft,
   ChevronRight
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useQuery } from '@apollo/client/react';
 import { GET_CURRENT_CASH_SESSION } from '../../api/graphql';
+import logoPhoneFixIcon from '../../assets/logo_phonefix_icon.png';
 
 const MainLayout: React.FC = () => {
   const location = useLocation();
@@ -86,71 +87,104 @@ const MainLayout: React.FC = () => {
     });
   };
 
-  const menuItems = [
+  const menuGroups = [
     {
-      path: '/',
-      label: 'Recepción',
-      icon: <ClipboardList size={20} />,
-      permission: 'recepcion.ordenes.crear'
+      title: 'Taller',
+      items: [
+        {
+          path: '/',
+          label: 'Recepción',
+          icon: <ClipboardList size={20} />,
+          permission: 'recepcion.ordenes.crear'
+        },
+        {
+          path: '/taller',
+          label: 'Órdenes',
+          icon: <Wrench size={20} />,
+          permission: 'taller.reparaciones.ver'
+        },
+        {
+          path: '/clientes',
+          label: 'Clientes',
+          icon: <Users size={20} />,
+          permission: 'clientes.cartera.ver'
+        },
+      ]
     },
     {
-      path: '/taller',
-      label: 'Taller Activo',
-      icon: <Wrench size={20} />,
-      permission: 'taller.reparaciones.ver'
+      title: 'Ventas y Stock',
+      items: [
+        {
+          path: '/ventas',
+          label: 'Venta Mostrador',
+          icon: <Receipt size={20} />,
+          permission: 'ventas.pos.vender'
+        },
+        {
+          path: '/inventario',
+          label: 'Inventario',
+          icon: <Package size={20} />,
+          permission: 'inventario.productos.ver'
+        },
+        {
+          path: '/proveedores',
+          label: 'Proveedores',
+          icon: <Store size={20} />,
+          permission: 'taller.reparaciones.ver'
+        },
+      ]
     },
     {
-      path: '/inventario',
-      label: 'Inventario',
-      icon: <Package size={20} />,
-      permission: 'inventario.productos.ver'
+      title: 'Finanzas',
+      items: [
+        {
+          path: '/caja',
+          label: 'Arqueo de Caja',
+          icon: <DollarSign size={20} />,
+          permission: 'caja.movimientos.ver'
+        },
+        {
+          path: '/deudas',
+          label: 'Deudas Casetas',
+          icon: <CreditCard size={20} />,
+          permission: 'taller.deudas.gestionar'
+        },
+        {
+          path: '/contabilidad',
+          label: 'Libro Contable',
+          icon: <BookOpen size={20} />,
+          permission: 'seguridad.usuarios.ver'
+        },
+        {
+          path: '/reportes',
+          label: 'Reportes',
+          icon: <BarChart3 size={20} />,
+          permission: 'seguridad.usuarios.ver'
+        },
+      ]
     },
     {
-      path: '/proveedores',
-      label: 'Proveedores & Casetas',
-      icon: <Store size={20} />,
-      permission: 'taller.reparaciones.ver'
-    },
-    {
-      path: '/deudas',
-      label: 'Deudas & Casetas',
-      icon: <CreditCard size={20} />,
-      permission: 'taller.deudas.gestionar'
-    },
-    {
-      path: '/ventas',
-      label: 'Venta Mostrador',
-      icon: <Receipt size={20} />,
-      permission: 'ventas.pos.vender'
-    },
-    {
-      path: '/caja',
-      label: 'Arqueo de Caja',
-      icon: <DollarSign size={20} />,
-      permission: 'caja.movimientos.ver'
-    },
-    {
-      path: '/contabilidad',
-      label: 'Libro Contable',
-      icon: <BookOpen size={20} />,
-      permission: 'seguridad.usuarios.ver'
-    },
-    {
-      path: '/clientes',
-      label: 'Clientes',
-      icon: <Users size={20} />,
-      permission: 'clientes.cartera.ver'
-    },
-    {
-      path: '/usuarios',
-      label: 'Personal & Roles',
-      icon: <ShieldCheck size={20} />,
-      permission: 'seguridad.usuarios.ver'
+      title: 'Administración',
+      items: [
+        {
+          path: '/usuarios',
+          label: 'Personal & Roles',
+          icon: <ShieldCheck size={20} />,
+          permission: 'seguridad.usuarios.ver'
+        },
+      ]
     },
   ];
 
-  // Filtramos por permisos o rol de Administrador
-  const visibleItems = menuItems.filter(item => hasPermission(item.permission));
+  // Filtramos grupos y opciones por permisos o rol de Administrador
+  const visibleGroups = menuGroups
+    .map(group => ({
+      ...group,
+      items: group.items.filter(item => hasPermission(item.permission))
+    }))
+    .filter(group => group.items.length > 0);
+
+  const allMenuItems = menuGroups.flatMap(g => g.items);
 
   const roleName = user?.role || 'Staff';
 
@@ -167,8 +201,12 @@ const MainLayout: React.FC = () => {
         <div className={`border-b border-[#1E293B]/60 transition-all ${isCollapsed ? 'p-3.5 flex flex-col items-center gap-2' : 'p-5 flex items-center justify-between'
           }`}>
           <div className="flex items-center gap-3 overflow-hidden">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#00E5FF]/20 to-[#00E5FF]/5 border border-[#00E5FF]/40 flex items-center justify-center glow-cyan-subtle shrink-0">
-              <Zap className="text-[#00E5FF]" size={22} />
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#00E5FF]/15 to-[#00E5FF]/5 border border-[#00E5FF]/35 flex items-center justify-center p-1.5 glow-cyan-subtle shrink-0">
+              <img
+                src={logoPhoneFixIcon}
+                alt="PhoneFix"
+                className="w-full h-full object-contain drop-shadow-[0_0_6px_rgba(0,229,255,0.45)]"
+              />
             </div>
             {!isCollapsed && (
               <div className="min-w-0 transition-opacity duration-200">
@@ -176,7 +214,7 @@ const MainLayout: React.FC = () => {
                   PHONE<span className="text-[#00E5FF]">FIX</span>
                 </span>
                 <p className="text-[10px] font-semibold tracking-widest uppercase text-[#64748B] truncate">
-                  Taller & Punto de Venta
+                  Taller de Servicio Técnico Especializado en Celulares
                 </p>
               </div>
             )}
@@ -191,82 +229,93 @@ const MainLayout: React.FC = () => {
           </button>
         </div>
 
-        {/* Navegación Principal */}
-        <nav className={`flex-1 space-y-1.5 overflow-y-auto ${isCollapsed ? 'px-2 py-4' : 'px-3 py-4'}`}>
-          {visibleItems.map((item) => {
-            const isActive = location.pathname === item.path;
-            return (
-              <Link
-                key={item.path}
-                to={item.path}
-                title={item.label}
-                className={`flex items-center rounded-xl transition-all duration-150 text-sm font-medium group relative ${isCollapsed ? 'justify-center p-3' : 'gap-3.5 px-3.5 py-3'
-                  } ${isActive
-                    ? 'bg-[#00E5FF]/10 text-[#00E5FF] font-semibold border border-[#00E5FF]/30 glow-cyan-subtle'
-                    : 'text-[#94A3B8] hover:bg-[#131926] hover:text-white'
-                  }`}
-              >
-                <span className={isActive ? 'text-[#00E5FF]' : 'text-[#64748B] group-hover:text-white transition-colors shrink-0'}>
-                  {item.icon}
-                </span>
-                {!isCollapsed && (
-                  <>
-                    <span className="truncate">{item.label}</span>
-                    {isActive && (
-                      <span className="ml-auto w-1.5 h-1.5 rounded-full bg-[#00E5FF] shadow-[0_0_8px_#00E5FF] shrink-0" />
-                    )}
-                  </>
-                )}
-                {isCollapsed && isActive && (
-                  <span className="absolute right-1.5 top-1.5 w-2 h-2 rounded-full bg-[#00E5FF] shadow-[0_0_6px_#00E5FF]" />
-                )}
-              </Link>
-            );
-          })}
-        </nav>
+        {/* Navegación Principal Agrupada */}
+                    <nav className={`flex-1 overflow-y-auto ${isCollapsed ? 'px-2 py-4 space-y-3' : 'px-3 py-4 space-y-4'}`}>
+                      {visibleGroups.map((group, groupIdx) => (
+                        <div key={group.title} className="space-y-1">
+                          {!isCollapsed ? (
+                            <div className="px-3.5 pb-1 text-[10px] font-bold uppercase tracking-widest text-[#64748B]/90">
+                              {group.title}
+                            </div>
+                          ) : (
+                            groupIdx > 0 && <div className="mx-2 my-2 border-t border-[#1E293B]" />
+                          )}
+                          {group.items.map((item) => {
+                            const isActive = location.pathname === item.path;
+                            return (
+                              <Link
+                                key={item.path}
+                                to={item.path}
+                                title={item.label}
+                                className={`flex items-center rounded-xl transition-all duration-150 text-sm font-medium group relative ${isCollapsed ? 'justify-center p-3' : 'gap-3.5 px-3.5 py-2.5'
+                                  } ${isActive
+                                    ? 'bg-[#00E5FF]/10 text-[#00E5FF] font-semibold border border-[#00E5FF]/30 glow-cyan-subtle'
+                                    : 'text-[#94A3B8] hover:bg-[#131926] hover:text-white'
+                                  }`}
+                              >
+                                <span className={isActive ? 'text-[#00E5FF]' : 'text-[#64748B] group-hover:text-white transition-colors shrink-0'}>
+                                  {item.icon}
+                                </span>
+                                {!isCollapsed && (
+                                  <>
+                                    <span className="truncate">{item.label}</span>
+                                    {isActive && (
+                                      <span className="ml-auto w-1.5 h-1.5 rounded-full bg-[#00E5FF] shadow-[0_0_8px_#00E5FF] shrink-0" />
+                                    )}
+                                  </>
+                                )}
+                      {isCollapsed && isActive && (
+                        <span className="absolute right-1.5 top-1.5 w-2 h-2 rounded-full bg-[#00E5FF] shadow-[0_0_6px_#00E5FF]" />
+                      )}
+                    </Link>
+                    );
+              })}
+                  </div>
+          ))}
+              </nav>
 
-        {/* Footer Usuario & Logout */}
-        <div className={`border-t border-[#1E293B] bg-[#0A0E18] transition-all ${isCollapsed ? 'p-3' : 'p-4'}`}>
-          {isCollapsed ? (
-            <div className="flex flex-col items-center gap-2.5">
-              <div
-                title={`${roleName} • Montero Central`}
-                className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#00E5FF] to-[#3B82F6] flex items-center justify-center text-[#080B11] font-extrabold text-sm shadow-md cursor-default"
-              >
-                {roleName.charAt(0).toUpperCase()}
-              </div>
-              <button
-                onClick={logout}
-                title="Cerrar Sesión"
-                className="p-2 text-[#64748B] hover:text-[#EF4444] hover:bg-[#EF4444]/10 rounded-xl transition-colors cursor-pointer"
-              >
-                <LogOut size={18} />
-              </button>
-            </div>
-          ) : (
-            <div className="flex items-center gap-3 p-2 rounded-xl bg-[#131926] border border-[#1E293B]">
-              <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-[#00E5FF] to-[#3B82F6] flex items-center justify-center text-[#080B11] font-extrabold text-sm shadow-md shrink-0">
-                {roleName.charAt(0).toUpperCase()}
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs font-bold text-white truncate capitalize">
-                  {roleName}
-                </p>
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
-                  <p className="text-[10px] text-[#94A3B8] truncate">Montero Central</p>
+        {/* Footer Usuario & Logout */ }
+            <div className={`border-t border-[#1E293B] bg-[#0A0E18] transition-all ${isCollapsed ? 'p-3' : 'p-4'}`}>
+              {isCollapsed ? (
+                <div className="flex flex-col items-center gap-2.5">
+                  <div
+                    title={`${roleName} • Montero Central`}
+                    className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#00E5FF] to-[#3B82F6] flex items-center justify-center text-[#080B11] font-extrabold text-sm shadow-md cursor-default"
+                  >
+                    {roleName.charAt(0).toUpperCase()}
+                  </div>
+                  <button
+                    onClick={logout}
+                    title="Cerrar Sesión"
+                    className="p-2 text-[#64748B] hover:text-[#EF4444] hover:bg-[#EF4444]/10 rounded-xl transition-colors cursor-pointer"
+                  >
+                    <LogOut size={18} />
+                  </button>
                 </div>
-              </div>
-              <button
-                onClick={logout}
-                title="Cerrar Sesión"
-                className="p-1.5 text-[#64748B] hover:text-[#EF4444] hover:bg-[#EF4444]/10 rounded-lg transition-colors cursor-pointer shrink-0"
-              >
-                <LogOut size={16} />
-              </button>
+              ) : (
+                <div className="flex items-center gap-3 p-2 rounded-xl bg-[#131926] border border-[#1E293B]">
+                  <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-[#00E5FF] to-[#3B82F6] flex items-center justify-center text-[#080B11] font-extrabold text-sm shadow-md shrink-0">
+                    {roleName.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-white truncate capitalize">
+                      {roleName}
+                    </p>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
+                      <p className="text-[10px] text-[#94A3B8] truncate">Montero Central</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={logout}
+                    title="Cerrar Sesión"
+                    className="p-1.5 text-[#64748B] hover:text-[#EF4444] hover:bg-[#EF4444]/10 rounded-lg transition-colors cursor-pointer shrink-0"
+                  >
+                    <LogOut size={16} />
+                  </button>
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
       </aside>
 
@@ -281,8 +330,14 @@ const MainLayout: React.FC = () => {
           />
           <aside className="relative w-72 max-w-[80%] bg-[#0D121F] border-r border-[#1E293B] flex flex-col h-full z-10 p-5">
             <div className="flex items-center justify-between pb-4 border-b border-[#1E293B]">
-              <div className="flex items-center gap-2">
-                <Zap className="text-[#00E5FF]" size={20} />
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-[#00E5FF]/10 border border-[#00E5FF]/35 flex items-center justify-center p-1 shrink-0">
+                  <img
+                    src={logoPhoneFixIcon}
+                    alt="PhoneFix"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
                 <span className="text-lg font-bold text-white">PHONE<span className="text-[#00E5FF]">FIX</span></span>
               </div>
               <button
@@ -293,35 +348,42 @@ const MainLayout: React.FC = () => {
               </button>
             </div>
 
-            <nav className="flex-1 py-4 space-y-1 overflow-y-auto">
-              {visibleItems.map((item) => {
-                const isActive = location.pathname === item.path;
-                return (
-                  <Link
-                    key={item.path}
-                    to={item.path}
-                    onClick={() => setMobileMenuOpen(false)}
-                    className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all ${isActive
-                        ? 'bg-[#00E5FF]/10 text-[#00E5FF] font-semibold border border-[#00E5FF]/30'
-                        : 'text-[#94A3B8] hover:bg-[#131926] hover:text-white'
-                      }`}
-                  >
-                    {item.icon}
-                    <span>{item.label}</span>
-                  </Link>
-                );
-              })}
-            </nav>
+              <nav className="flex-1 py-4 space-y-4 overflow-y-auto">
+                {visibleGroups.map((group) => (
+                  <div key={group.title} className="space-y-1">
+                    <div className="px-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-[#64748B]/90">
+                      {group.title}
+                    </div>
+                    {group.items.map((item) => {
+                      const isActive = location.pathname === item.path;
+                      return (
+                        <Link
+                          key={item.path}
+                          to={item.path}
+                          onClick={() => setMobileMenuOpen(false)}
+                          className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-all ${isActive
+                            ? 'bg-[#00E5FF]/10 text-[#00E5FF] font-semibold border border-[#00E5FF]/30'
+                            : 'text-[#94A3B8] hover:bg-[#131926] hover:text-white'
+                            }`}
+                        >
+                          {item.icon}
+                          <span>{item.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </div>
+                ))}
+              </nav>
 
-            <div className="pt-4 border-t border-[#1E293B]">
-              <button
-                onClick={logout}
-                className="w-full flex items-center justify-center gap-2 py-2.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-xl text-sm font-semibold transition-all"
-              >
-                <LogOut size={16} />
-                Cerrar Sesión
-              </button>
-            </div>
+              <div className="pt-4 border-t border-[#1E293B]">
+                <button
+                  onClick={logout}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-xl text-sm font-semibold transition-all"
+                >
+                  <LogOut size={16} />
+                  Cerrar Sesión
+                </button>
+              </div>
           </aside>
         </div>
       )}
@@ -349,7 +411,7 @@ const MainLayout: React.FC = () => {
               <Menu size={20} />
             </button>
             <h1 className="text-base md:text-lg font-bold text-white tracking-wide">
-              {menuItems.find(i => i.path === location.pathname)?.label || 'Panel de Control'}
+              {allMenuItems.find(i => i.path === location.pathname)?.label || 'Panel de Control'}
             </h1>
           </div>
 
@@ -358,8 +420,8 @@ const MainLayout: React.FC = () => {
             <Link
               to="/caja"
               className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border ${isCajaOpen
-                  ? 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/30 hover:bg-[#10B981]/20'
-                  : 'bg-red-500/15 text-red-400 border-red-500/30 hover:bg-red-500/25 animate-pulse'
+                ? 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/30 hover:bg-[#10B981]/20'
+                : 'bg-red-500/15 text-red-400 border-red-500/30 hover:bg-red-500/25 animate-pulse'
                 }`}
               title={isCajaOpen ? "Caja Diaria Abierta - Ver arqueo" : "Caja Diaria Cerrada - Clic para abrir"}
             >

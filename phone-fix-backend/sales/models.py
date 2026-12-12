@@ -4,6 +4,8 @@ class Sale(models.Model):
     user = models.ForeignKey('staff.User', on_delete=models.PROTECT, verbose_name="Vendedor")
     payment_cash = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Pago en Efectivo (Bs.)")
     payment_qr = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Pago por QR (Bs.)")
+    discount = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Descuento Aplicado (Bs.)")
+    discount_notes = models.CharField(max_length=150, blank=True, null=True, verbose_name="Motivo de Descuento")
     total = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Total Cobrado (Bs.)")
     receipt_minio_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Comprobante en MinIO")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Venta")
@@ -35,9 +37,12 @@ class SaleItem(models.Model):
 
     @property
     def item_name(self):
+        # Prioriza snapshot histórico (custom_name) para que editar el nombre en Inventario no altere ventas pasadas
+        if self.custom_name:
+            return self.custom_name
         if self.product:
             return self.product.name
-        return self.custom_name or "Ítem sin nombre"
+        return "Ítem sin nombre"
 
     @property
     def subtotal(self):

@@ -102,7 +102,25 @@ export const CREATE_PRODUCT = gql`
       costPrice
       isStockManaged
       stock
+      minStock
       location
+    }
+  }
+`;
+
+export const UPDATE_PRODUCT = gql`
+  mutation UpdateProduct($id: Int!, $input: ProductInput!) {
+    updateProduct(id: $id, input: $input) {
+      id
+      name
+      category
+      salePrice
+      costPrice
+      isStockManaged
+      stock
+      minStock
+      location
+      isLowStock
     }
   }
 `;
@@ -128,6 +146,7 @@ export const GET_REPAIR_ORDERS = gql`
       clientId
       clientName
       clientPhone
+      clientPhoneReference
       device {
         id
         brand
@@ -213,6 +232,7 @@ export const GET_REPAIR_ORDER = gql`
       clientId
       clientName
       clientPhone
+      clientPhoneReference
       device {
         id
         brand
@@ -447,8 +467,8 @@ export const REFUND_REPAIR_DEPOSIT = gql`
 `;
 
 export const DECLARE_REPAIR_ABANDONMENT = gql`
-  mutation DeclareRepairAbandonment($ticketNumber: String!, $salePrice: Float) {
-    declareRepairAbandonment(ticketNumber: $ticketNumber, salePrice: $salePrice) {
+  mutation DeclareRepairAbandonment($ticketNumber: String!, $salePrice: Float, $addToInventory: Boolean) {
+    declareRepairAbandonment(ticketNumber: $ticketNumber, salePrice: $salePrice, addToInventory: $addToInventory) {
       id
       ticketNumber
       status
@@ -676,6 +696,8 @@ export const CREATE_SALE = gql`
       userName
       paymentCash
       paymentQr
+      discount
+      discountNotes
       total
       createdAt
     }
@@ -1109,5 +1131,72 @@ export const DISCARD_PHOTO_UPLOAD_SESSION = gql`
     discardPhotoUploadSession(sessionToken: $sessionToken)
   }
 `;
+
+export const GET_WORKSHOP_REPORTS = gql`
+  query GetWorkshopReports(
+    $dateFrom: String
+    $dateTo: String
+    $channel: String
+    $appleOnly: Boolean
+  ) {
+    workshopReports(
+      dateFrom: $dateFrom
+      dateTo: $dateTo
+      channel: $channel
+      appleOnly: $appleOnly
+    ) {
+      dateFrom
+      dateTo
+      totalRevenue
+      workshopRevenue
+      posRevenue
+      totalExpenses
+      netProfit
+      marginPercent
+      cashTotal
+      qrTotal
+      avgRepairHours
+      avgRepairHoursApple
+      avgRepairHoursOther
+      deliveredCount
+      repairedCount
+      unrepairedCount
+      rejectedCount
+      abandonedCount
+      successRate
+      avgTicket
+      pendingSupplierDebt
+      appleSharePercent
+      sameDayPercent
+      evolution {
+        label
+        revenue
+        netProfit
+      }
+      topBrands {
+        name
+        count
+        isApple
+      }
+      topIphoneModels {
+        name
+        count
+        isApple
+      }
+      speedBuckets {
+        label
+        count
+        colorKey
+      }
+      technicians {
+        name
+        repairedCount
+        deliveredCount
+        avgRepairHours
+      }
+    }
+  }
+`;
+
 
 

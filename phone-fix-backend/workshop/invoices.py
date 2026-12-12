@@ -633,21 +633,16 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
     combined_acc = " | ".join(x for x in (manual_acc, extra_acc_str) if x)
     acc_txt = _safe_text(combined_acc, 320)
 
-    parts_names = ", ".join(p.name for p in (repair_parts or parts_list) if p.name)
-    parts_client_sum = sum((p.price for p in parts_list), Decimal('0'))
+    parts_names = ", ".join(p.name for p in repair_parts if p.name)
     est_total = order.estimated_total or Decimal('0')
+    extras_total = sum((p.price for p in extra_items), Decimal('0'))
+    repair_only_total = max(Decimal('0'), est_total - extras_total)
     initial_dep = (order.deposit_cash or Decimal('0')) + (order.deposit_qr or Decimal('0'))
     total_paid = order.total_collected
     rem_balance = order.remaining_balance
 
-    if parts_client_sum > est_total and est_total > Decimal('0'):
-        repuesto_bs_str = f"Bs. {est_total:.2f}"
-        mano_obra_bs_str = "Bs. 0.00"
-    else:
-        labor_val = max(Decimal('0'), est_total - parts_client_sum)
-        repuesto_bs_str = f"Bs. {parts_client_sum:.2f}"
-        mano_obra_bs_str = f"Bs. {labor_val:.2f}"
-
+    reparacion_bs_str = f"Bs. {repair_only_total:.2f}"
+    accesorios_bs_str = f"Bs. {extras_total:.2f}" if extras_total > Decimal('0') else "No aplica"
     total_cobrado_bs_str = f"Bs. {total_paid:.2f}"
 
     # Resumen de anticipo/saldo (y cambio si aplica) para respaldo ante el cliente
@@ -699,13 +694,13 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
     money_boxes = Table(
         [
             [
-                Paragraph("COSTO REPUESTO:", tiny_hdr_left_st),
-                Paragraph("MANO DE OBRA:", tiny_hdr_left_st),
+                Paragraph("TOTAL REPARACIÓN:", tiny_hdr_left_st),
+                Paragraph("TOTAL ACCESORIOS:", tiny_hdr_left_st),
                 Paragraph("TOTAL COBRADO:", tiny_hdr_left_st),
             ],
             [
-                Paragraph(repuesto_bs_str, money_val_st),
-                Paragraph(mano_obra_bs_str, money_val_st),
+                Paragraph(reparacion_bs_str, money_val_st),
+                Paragraph(accesorios_bs_str, money_val_st),
                 Paragraph(total_cobrado_bs_str, money_val_st),
             ],
         ],
@@ -723,16 +718,31 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
         ('BOTTOMPADDING', (0, 1), (-1, 1), 3),
     ]))
 
+    no_warranty = (
+        order.warranty == "SIN_GARANTIA"
+        or order.status == "ENTREGADO_SIN_REPARAR"
+    )
     w_days = _warranty_days_label(order)
     vence_str = (
-        order.warranty_expires_at.strftime("%d / %m / %Y")
-        if order.warranty_expires_at
-        else "___ / ___ / _____"
+        "No aplica"
+        if no_warranty
+        else (
+            order.warranty_expires_at.strftime("%d / %m / %Y")
+            if order.warranty_expires_at
+            else "___ / ___ / _____"
+        )
     )
+    if no_warranty:
+        warranty_label_html = "<b>GARANTÍA:</b> No aplica"
+    elif order.warranty == "PERSONALIZADO":
+        warranty_label_html = f"<b>GARANTÍA:</b> {w_days}"
+    else:
+        warranty_label_html = f"<b>GARANTÍA:</b>  <u>&nbsp;{w_days}&nbsp;</u>  DÍAS"
+
     w_half = (COL_W - 14) / 2.0
     warranty_row = Table(
         [[
-            Paragraph(f"<b>GARANTÍA:</b>  <u>&nbsp;{w_days}&nbsp;</u>  DÍAS", field_st),
+            Paragraph(warranty_label_html, field_st),
             Paragraph(f"<b>VENCE:</b>  {vence_str}", field_st),
         ]],
         colWidths=[w_half, w_half],
@@ -865,15 +875,25 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
     story.append(Spacer(1, 4))
 
     # =========================================================================
-    # 7. NOTA DE GARANTÍA Y PIE DE PÁGINA ECO-TINTA (SIN BARRA NEGRA)
+    # 7. NOTA DE GARANTÍA DINÁMICA Y PIE DE PÁGINA ECO-TINTA (SIN BARRA NEGRA)
     # =========================================================================
-    story.append(
-        Paragraph(
-            "<b>Condiciones:</b> La garantía cubre únicamente defectos de la pieza instalada o mano de obra con sellos intactos. "
-            "No cubre golpes, presión, roturas posteriores, humedad ni equipos no retirados pasados 90 días.",
-            legal_tiny_st,
+    if no_warranty:
+        conditions_html = (
+            "<b>Garantía: No aplica.</b> "
+            "Equipos no retirados pasados 90 días desde su ingreso quedan sujetos a política de abandono del taller."
         )
-    )
+    elif order.warranty == "PERSONALIZADO":
+        conditions_html = (
+            f"<b>Condiciones (Garantía: {w_days}):</b> La garantía cubre únicamente defectos de la pieza instalada o servicio realizado con sellos intactos. "
+            "No cubre golpes, presión, roturas posteriores, humedad ni equipos no retirados pasados 90 días."
+        )
+    else:
+        conditions_html = (
+            f"<b>Condiciones (Garantía de {w_days} días):</b> La garantía cubre únicamente defectos de la pieza instalada o servicio realizado con sellos intactos. "
+            "No cubre golpes, presión, roturas posteriores, humedad ni equipos no retirados pasados 90 días."
+        )
+
+    story.append(Paragraph(conditions_html, legal_tiny_st))
     story.append(HRFlowable(width="100%", thickness=0.75, color=black, spaceBefore=3, spaceAfter=3))
 
     footer_tbl = Table(

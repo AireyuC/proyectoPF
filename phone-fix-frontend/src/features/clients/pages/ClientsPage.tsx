@@ -4,15 +4,14 @@ import {
   Search, 
   UserPlus, 
   Star, 
-  MessageCircle, 
   User, 
   RefreshCw,
   Phone,
   Edit3
 } from 'lucide-react';
 import { GET_CLIENTS, CREATE_CLIENT, UPDATE_CLIENT } from '../../../api/graphql';
-import { createWhatsAppLink } from '../../../utils/format';
 import { Modal } from '../../../components/common/Modal';
+import { WhatsAppActionButton } from '../../../components/common/WhatsAppActionButton';
 
 export const ClientsPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -203,15 +202,14 @@ export const ClientsPage: React.FC = () => {
                 >
                   <Edit3 size={15} />
                 </button>
-                <a
-                  href={createWhatsAppLink(c.phonePrimary, `Hola ${c.fullName}, te saludamos de PhoneFix.`)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="p-2 rounded-xl bg-[#10B981]/15 text-[#10B981] hover:bg-[#10B981]/25 transition-colors cursor-pointer"
+                <WhatsAppActionButton
+                  phonePrimary={c.phonePrimary}
+                  phoneReference={c.phoneReference}
+                  message={`Hola ${c.fullName}, te saludamos de PhoneFix.`}
+                  className="p-2 rounded-xl bg-[#10B981]/15 text-[#10B981] hover:bg-[#10B981]/25 transition-colors cursor-pointer inline-flex items-center gap-1"
+                  iconSize={16}
                   title="Mensaje WhatsApp"
-                >
-                  <MessageCircle size={16} />
-                </a>
+                />
               </div>
             </div>
 

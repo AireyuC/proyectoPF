@@ -128,6 +128,7 @@ class RepairOrder(models.Model):
 
     delivery_promise_date = models.DateField(blank=True, null=True, verbose_name="Fecha prometida de entrega")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Ingreso")
+    ready_at = models.DateTimeField(blank=True, null=True, verbose_name="Fecha y Hora Listo para Retiro")
     delivered_at = models.DateTimeField(blank=True, null=True, verbose_name="Fecha y Hora Real de Retiro / Entrega")
 
     # --- Trazabilidad de Usuarios por Etapa ---

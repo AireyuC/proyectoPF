@@ -3,6 +3,7 @@ import React, { useState, useRef, useCallback } from 'react';
 interface PatternLockProps {
   onChange?: (pattern: number[]) => void;
   size?: number; // Tamaño en píxeles (default: 240)
+  compact?: boolean; // Oculta secuencia numérica y botón borrar, dejando solo indicadores Inicio / Fin
 }
 
 interface Point {
@@ -38,7 +39,7 @@ const INTERMEDIATE_POINTS: Record<string, number> = {
 
 const HIT_RADIUS = 26; // Radio de colisión para enganchar el punto
 
-export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240 }) => {
+export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240, compact = false }) => {
   const [selected, setSelected] = useState<number[]>([]);
   const [isDrawing, setIsDrawing] = useState(false);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
@@ -310,18 +311,10 @@ export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240 }
       </div>
 
       {/* Controles, Indicadores de Color y Secuencia */}
-      <div className="flex flex-col items-center gap-2 w-full max-w-[260px]">
-        <div className="flex items-center justify-between w-full px-1 text-xs">
-          <button
-            type="button"
-            onClick={handleReset}
-            className="text-[#64748B] hover:text-[#00E5FF] transition-colors cursor-pointer font-medium hover:underline text-[11px]"
-          >
-            Borrar Patrón
-          </button>
-          
-          {selected.length > 0 && (
-            <div className="flex items-center gap-2 text-[10px] font-semibold">
+      {compact ? (
+        <div className="flex items-center justify-center gap-3 text-[10px] font-semibold pt-0.5 min-h-[16px]">
+          {selected.length > 0 ? (
+            <>
               <span className="flex items-center gap-1 text-emerald-400">
                 <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                 Inicio
@@ -332,39 +325,68 @@ export const PatternLock: React.FC<PatternLockProps> = ({ onChange, size = 240 }
                   Fin
                 </span>
               )}
-            </div>
-          )}
-        </div>
-
-        {/* Caja de Secuencia Numérica */}
-        <div className="p-2 bg-[#131926] border border-[#1E293B] rounded-xl w-full text-center min-h-[36px] flex items-center justify-center">
-          {selected.length === 0 ? (
-            <span className="text-[#64748B] text-xs font-mono">Dibuja uniendo los puntos</span>
+            </>
           ) : (
-            <div className="flex items-center justify-center gap-1.5 flex-wrap text-xs font-mono">
-              <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-bold text-[11px]">
-                Inicio: {selected[0]}
-              </span>
-              {selected.length > 2 && selected.slice(1, -1).map((dotId, i) => (
-                <React.Fragment key={i}>
-                  <span className="text-[#64748B]">→</span>
-                  <span className="px-1.5 py-0.5 rounded-md bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/30 font-bold text-[11px]">
-                    {dotId}
-                  </span>
-                </React.Fragment>
-              ))}
-              {selected.length > 1 && (
-                <>
-                  <span className="text-[#64748B]">→</span>
-                  <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-400 border border-amber-500/40 font-bold text-[11px]">
-                    Fin: {selected[selected.length - 1]}
-                  </span>
-                </>
-              )}
-            </div>
+            <span className="text-[#64748B] font-normal">Dibuja el patrón (mín. 4 pts)</span>
           )}
         </div>
-      </div>
+      ) : (
+        <div className="flex flex-col items-center gap-2 w-full max-w-[260px]">
+          <div className="flex items-center justify-between w-full px-1 text-xs">
+            <button
+              type="button"
+              onClick={handleReset}
+              className="text-[#64748B] hover:text-[#00E5FF] transition-colors cursor-pointer font-medium hover:underline text-[11px]"
+            >
+              Borrar Patrón
+            </button>
+            
+            {selected.length > 0 && (
+              <div className="flex items-center gap-2 text-[10px] font-semibold">
+                <span className="flex items-center gap-1 text-emerald-400">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                  Inicio
+                </span>
+                {selected.length > 1 && (
+                  <span className="flex items-center gap-1 text-amber-400">
+                    <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+                    Fin
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Caja de Secuencia Numérica */}
+          <div className="p-2 bg-[#131926] border border-[#1E293B] rounded-xl w-full text-center min-h-[36px] flex items-center justify-center">
+            {selected.length === 0 ? (
+              <span className="text-[#64748B] text-xs font-mono">Dibuja uniendo los puntos</span>
+            ) : (
+              <div className="flex items-center justify-center gap-1.5 flex-wrap text-xs font-mono">
+                <span className="px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 font-bold text-[11px]">
+                  Inicio: {selected[0]}
+                </span>
+                {selected.length > 2 && selected.slice(1, -1).map((dotId, i) => (
+                  <React.Fragment key={i}>
+                    <span className="text-[#64748B]">→</span>
+                    <span className="px-1.5 py-0.5 rounded-md bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/30 font-bold text-[11px]">
+                      {dotId}
+                    </span>
+                  </React.Fragment>
+                ))}
+                {selected.length > 1 && (
+                  <>
+                    <span className="text-[#64748B]">→</span>
+                    <span className="px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-400 border border-amber-500/40 font-bold text-[11px]">
+                      Fin: {selected[selected.length - 1]}
+                    </span>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
     </div>
   );

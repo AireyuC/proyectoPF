@@ -15,6 +15,7 @@ import { UsersPage } from './features/staff/pages/UsersPage';
 import { SuppliersPage } from './features/workshop/pages/SuppliersPage';
 import { DebtsPage } from './features/workshop/pages/DebtsPage';
 import { AccountingLedgerPage } from './features/sales/pages/AccountingLedgerPage';
+import { ReportsPage } from './features/reports/pages/ReportsPage';
 import { MobilePhotoCapturePage } from './features/reception/pages/MobilePhotoCapturePage';
 
 function App() {
@@ -70,6 +71,11 @@ function App() {
             {/* Libro Contable General Inmutable */}
             <Route element={<PermissionRoute permission="seguridad.usuarios.ver" />}>
               <Route path="contabilidad" element={<AccountingLedgerPage />} />
+            </Route>
+
+            {/* Reportes y Analítica del Taller */}
+            <Route element={<PermissionRoute permission="seguridad.usuarios.ver" />}>
+              <Route path="reportes" element={<ReportsPage />} />
             </Route>
 
             {/* Clientes */}
