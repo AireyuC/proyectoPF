@@ -275,12 +275,12 @@ class ReportsQuery:
                     rev_by_bucket[_bucket_key(s.created_at)] += sq
 
         # 3. Egresos: Repuestos externos pagados en el período
-        parts_qs = RepairPartItem.objects.select_related('order', 'order__device').filter(
+        parts_qs = RepairPartItem.objects.select_related('repair_order', 'repair_order__device').filter(
             source_type=RepairPartItem.SourceType.EXTERNAL,
             is_paid=True,
         )
         for p in parts_qs:
-            if apple_only and not _is_apple_brand(p.order.device.brand if p.order and p.order.device_id else ''):
+            if apple_only and not _is_apple_brand(p.repair_order.device.brand if p.repair_order and p.repair_order.device_id else ''):
                 continue
             p_dt = p.paid_at or p.created_at
             if not p_dt or not (start_dt <= p_dt <= end_dt):
@@ -298,7 +298,7 @@ class ReportsQuery:
         # 4. Salidas menores / gastos operativos de caja
         if not apple_only:
             movs_qs = CashMovement.objects.filter(
-                movement_type=CashMovement.MovementType.GASTO_MENOR,
+                movement_type=CashMovement.MovementType.GASTO,
                 created_at__gte=start_dt,
                 created_at__lte=end_dt,
             )
