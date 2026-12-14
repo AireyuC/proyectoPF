@@ -36,14 +36,14 @@ import { FinancialMetricsHelpModal, type MetricKey } from '../components/Financi
 export const CashClosePage: React.FC = () => {
   // Estado apertura (Efectivo + Fondo QR)
   const [openInitialCash, setOpenInitialCash] = useState<number | ''>(200);
-  const [openInitialQr, setOpenInitialQr] = useState<number | ''>(0);
+  const [openInitialQr, setOpenInitialQr] = useState<number | ''>('');
   const [openNotes, setOpenNotes] = useState('');
 
   // Estado cierre (Efectivo + Banco QR)
   const [actualCash, setActualCash] = useState<number | ''>('');
-  const [expensesCash, setExpensesCash] = useState<number | ''>(0);
+  const [expensesCash, setExpensesCash] = useState<number | ''>('');
   const [actualQr, setActualQr] = useState<number | ''>('');
-  const [expensesQr, setExpensesQr] = useState<number | ''>(0);
+  const [expensesQr, setExpensesQr] = useState<number | ''>('');
   const [closeNotes, setCloseNotes] = useState('');
   const [closeSuccess, setCloseSuccess] = useState<any | null>(null);
   const [openSuccess, setOpenSuccess] = useState<any | null>(null);

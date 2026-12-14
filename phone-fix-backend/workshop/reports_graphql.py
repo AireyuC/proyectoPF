@@ -8,7 +8,7 @@ import strawberry
 from django.utils import timezone
 
 from core.auth_graphql import require_auth
-from sales.models import Sale, CashMovement
+from sales.models import Sale, CashMovement, CashSession
 from workshop.models import RepairOrder, RepairPartItem
 
 
@@ -242,7 +242,7 @@ class ReportsQuery:
                     if norm_channel in ("ALL", "QR"):
                         rev_by_bucket[_bucket_key(dep_dt)] += dq
 
-            # Entrega / Saldo final / Devoluciones / Cambio
+            # Entrega / Saldo final / Cambio / Devoluciones de Seña (alineado al centavo con Libro Contable)
             if o.delivered_at and start_dt <= o.delivered_at <= end_dt:
                 delivered_orders_in_range.append(o)
                 fc = o.final_payment_cash or Decimal("0")
@@ -250,8 +250,8 @@ class ReportsQuery:
                 chg = o.change_amount or Decimal("0")
                 ref = o.deposit_refunded or Decimal("0")
 
-                net_c = fc - (chg if o.change_method == 'EFECTIVO' else Decimal("0")) - (ref if o.deposit_refund_method == 'EFECTIVO' else Decimal("0"))
-                net_q = fq - (chg if o.change_method == 'QR' else Decimal("0")) - (ref if o.deposit_refund_method == 'QR' else Decimal("0"))
+                net_c = fc - (chg if o.change_method == 'EFECTIVO' else Decimal("0"))
+                net_q = fq - (chg if o.change_method == 'QR' else Decimal("0"))
 
                 workshop_cash += net_c
                 workshop_qr += net_q
@@ -260,6 +260,17 @@ class ReportsQuery:
                     rev_by_bucket[_bucket_key(o.delivered_at)] += net_c
                 if norm_channel in ("ALL", "QR"):
                     rev_by_bucket[_bucket_key(o.delivered_at)] += net_q
+
+                # Devoluciones de seña se contabilizan en egresos (igual que accounting_ledger)
+                if ref > 0:
+                    if getattr(o, 'deposit_refund_method', 'EFECTIVO') == 'QR':
+                        expenses_qr += ref
+                        if norm_channel in ("ALL", "QR"):
+                            exp_by_bucket[_bucket_key(o.delivered_at)] += ref
+                    else:
+                        expenses_cash += ref
+                        if norm_channel in ("ALL", "EFECTIVO"):
+                            exp_by_bucket[_bucket_key(o.delivered_at)] += ref
 
         # 2. Ventas de mostrador (POS) — solo cuando no está activo el filtro "Solo Apple"
         if not apple_only:
@@ -295,7 +306,7 @@ class ReportsQuery:
                 if norm_channel in ("ALL", "EFECTIVO"):
                     exp_by_bucket[_bucket_key(p_dt)] += cost
 
-        # 4. Salidas menores / gastos operativos de caja
+        # 4. Salidas menores / gastos operativos de caja (en vivo + cierres manuales)
         if not apple_only:
             movs_qs = CashMovement.objects.filter(
                 movement_type=CashMovement.MovementType.GASTO,
@@ -312,6 +323,24 @@ class ReportsQuery:
                     expenses_cash += amt
                     if norm_channel in ("ALL", "EFECTIVO"):
                         exp_by_bucket[_bucket_key(m.created_at)] += amt
+
+            # Salidas menores manuales registradas al cierre de caja (igual que accounting_ledger)
+            closed_sessions_qs = CashSession.objects.filter(
+                status=CashSession.Status.CERRADA,
+                closed_at__gte=start_dt,
+                closed_at__lte=end_dt,
+            )
+            for cs in closed_sessions_qs:
+                mc = getattr(cs, 'manual_expenses_cash', Decimal("0")) or Decimal("0")
+                mq = getattr(cs, 'manual_expenses_qr', Decimal("0")) or Decimal("0")
+                if mc > 0:
+                    expenses_cash += mc
+                    if norm_channel in ("ALL", "EFECTIVO") and cs.closed_at:
+                        exp_by_bucket[_bucket_key(cs.closed_at)] += mc
+                if mq > 0:
+                    expenses_qr += mq
+                    if norm_channel in ("ALL", "QR") and cs.closed_at:
+                        exp_by_bucket[_bucket_key(cs.closed_at)] += mq
 
         # Totales respetando canal seleccionado
         if norm_channel == "EFECTIVO":
@@ -403,9 +432,9 @@ class ReportsQuery:
             elif o.status == RepairOrder.Status.DECLARADO_ABANDONO or o.is_abandoned:
                 abandoned_count += 1
 
-            # Tiempo real hasta Listo para Retiro (solo órdenes que llegaron a listo o entregado)
+            # Tiempo real hasta Listo para Retiro (excluyendo servicios rápidos de 10 min para no distorsionar el promedio de taller)
             end_time = o.ready_at or (o.delivered_at if o.status in (RepairOrder.Status.ENTREGADO_REPARADO, RepairOrder.Status.ENTREGADO_SIN_REPARAR) else None)
-            if end_time and o.created_at and end_time >= o.created_at:
+            if not getattr(o, 'is_quick_service', False) and end_time and o.created_at and end_time >= o.created_at:
                 hrs = (end_time - o.created_at).total_seconds() / 3600.0
                 hours_all.append(hrs)
                 if _is_apple_brand(o.device.brand if o.device_id else ''):

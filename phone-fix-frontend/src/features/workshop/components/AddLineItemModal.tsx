@@ -1,6 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useMutation, useQuery } from '@apollo/client/react';
-import { X, Store, ShoppingBag, Plus, RefreshCw, Lock, Search, Check, Clock, Package } from 'lucide-react';
+import { X, Store, ShoppingBag, Plus, RefreshCw, Lock, Search, Check, Clock, Package, ChevronDown } from 'lucide-react';
 import { ADD_REPAIR_PART, GET_SUPPLIERS, GET_PRODUCTS, GET_CURRENT_CASH_SESSION, GET_SUPPLIER_PARTS_LEDGER } from '../../../api/graphql';
 import { SupplierModal } from './SupplierModal';
 
@@ -26,12 +26,18 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
   const [sourceType, setSourceType] = useState<'INTERNAL' | 'EXTERNAL'>('INTERNAL');
   const [selectedProductId, setSelectedProductId] = useState<number | null>(null);
   const [inventorySearch, setInventorySearch] = useState('');
-  const [inventoryCat, setInventoryCat] = useState<'ALL' | 'ACCESORIO' | 'REPUESTO' | 'SERVICIO'>('ALL');
+  const [inventoryCat, setInventoryCat] = useState<'ACCESORIO' | 'REPUESTO' | 'SERVICIO' | null>(null);
+  const [isInventoryOpen, setIsInventoryOpen] = useState(false);
+
   const [supplierSearch, setSupplierSearch] = useState('');
+  const [isSupplierOpen, setIsSupplierOpen] = useState(false);
+
+  const inventoryBoxRef = useRef<HTMLDivElement>(null);
+  const supplierBoxRef = useRef<HTMLDivElement>(null);
 
   const [name, setName] = useState('');
-  const [cost, setCost] = useState<number | ''>(0);
-  const [price, setPrice] = useState<number | ''>(0);
+  const [cost, setCost] = useState<number | ''>('');
+  const [price, setPrice] = useState<number | ''>('');
   const [supplierId, setSupplierId] = useState<number | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
   // Por defecto: en compras externas (caseta) queda Pendiente de Pago / Crédito (false) para liquidar al final del día
@@ -41,12 +47,38 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
 
   useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (inventoryBoxRef.current && !inventoryBoxRef.current.contains(e.target as Node)) {
+        setIsInventoryOpen(false);
+      }
+      if (supplierBoxRef.current && !supplierBoxRef.current.contains(e.target as Node)) {
+        setIsSupplierOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const resetFormFields = () => {
+    setSelectedProductId(null);
+    setInventorySearch('');
+    setInventoryCat(null);
+    setIsInventoryOpen(false);
+    setSupplierId(null);
+    setSupplierSearch('');
+    setIsSupplierOpen(false);
+    setName('');
+    setCost('');
+    setPrice('');
+    setPaymentMethod('EFECTIVO');
+    setIsPaid(false);
+    setAddsToTotal(Boolean(defaultAddToTotal));
+    setErrorMsg('');
+  };
+
+  useEffect(() => {
     if (isOpen) {
-      setAddsToTotal(Boolean(defaultAddToTotal));
-      setIsPaid(false);
-      setInventorySearch('');
-      setSupplierSearch('');
-      setErrorMsg('');
+      resetFormFields();
     }
   }, [isOpen, defaultAddToTotal]);
 
@@ -83,11 +115,16 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
     const all: any[] = productsData?.products || [];
     const q = inventorySearch.trim().toLowerCase();
     return all.filter(p => {
-      if (inventoryCat !== 'ALL' && p.category !== inventoryCat) return false;
+      if (inventoryCat && p.category !== inventoryCat) return false;
       if (q && !p.name.toLowerCase().includes(q) && !(p.location || '').toLowerCase().includes(q)) return false;
       return true;
     });
   }, [productsData, inventorySearch, inventoryCat]);
+
+  const selectedProduct = useMemo(() => {
+    if (!selectedProductId) return null;
+    return (productsData?.products || []).find((p: any) => p.id === selectedProductId) || null;
+  }, [productsData, selectedProductId]);
 
   const externalSuppliers = useMemo(() => {
     const all: any[] = (suppliersData?.suppliers || []).filter((s: any) => !s.isInternal);
@@ -101,16 +138,38 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
     );
   }, [suppliersData, supplierSearch]);
 
+  const selectedSupplier = useMemo(() => {
+    if (!supplierId) return null;
+    return (suppliersData?.suppliers || []).find((s: any) => s.id === supplierId) || null;
+  }, [suppliersData, supplierId]);
+
   if (!isOpen) return null;
+
+  const handleSwitchSource = (next: 'INTERNAL' | 'EXTERNAL') => {
+    if (next === sourceType) return;
+    setSourceType(next);
+    // Limpiar completamente campos autorrellenados para no arrastrar datos entre Propia Caseta y Otra Caseta
+    resetFormFields();
+  };
 
   const handleSelectProduct = (p: any) => {
     setSelectedProductId(p.id);
     setName(p.name);
     setCost(p.costPrice);
     setPrice(p.salePrice);
+    setInventorySearch('');
+    setIsInventoryOpen(false);
     if (defaultAddToTotal || p.category === 'ACCESORIO' || p.category === 'OTRO') {
       setAddsToTotal(true);
     }
+  };
+
+  const handleClearProduct = () => {
+    setSelectedProductId(null);
+    setName('');
+    setCost('');
+    setPrice('');
+    setInventorySearch('');
   };
 
   const requiresOpenCashNow = sourceType === 'EXTERNAL' && isPaid && Number(cost || 0) > 0;
@@ -180,11 +239,11 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
             </div>
           )}
 
-          {/* Switch Origen: Inventario Propio vs Caseta Externa */}
+          {/* Switch Origen: Inventario Propio vs Caseta Externa (resetea campos al cambiar) */}
           <div className="grid grid-cols-2 gap-1 bg-[#131926] p-1 rounded-xl border border-[#1E293B]">
             <button
               type="button"
-              onClick={() => setSourceType('INTERNAL')}
+              onClick={() => handleSwitchSource('INTERNAL')}
               className={`flex items-center justify-center gap-2 py-2 rounded-lg font-bold transition-all cursor-pointer ${
                 sourceType === 'INTERNAL'
                   ? 'bg-[#00E5FF] text-[#080B11] shadow-md'
@@ -195,10 +254,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => {
-                setSourceType('EXTERNAL');
-                setSelectedProductId(null);
-              }}
+              onClick={() => handleSwitchSource('EXTERNAL')}
               className={`flex items-center justify-center gap-2 py-2 rounded-lg font-bold transition-all cursor-pointer ${
                 sourceType === 'EXTERNAL'
                   ? 'bg-[#F59E0B] text-black shadow-md'
@@ -209,107 +265,146 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
             </button>
           </div>
 
-          {/* EXPLORADOR INTERACTIVO DE INVENTARIO O CASETAS (SIN OPCIONES INÚTILES) */}
+          {/* EXPLORADOR COMPACTO DE INVENTARIO O CASETAS */}
           {sourceType === 'INTERNAL' ? (
-            <div className="p-3 rounded-xl bg-[#131926] border border-[#1E293B] space-y-2.5">
-              <div className="flex items-center justify-between">
+            <div ref={inventoryBoxRef} className="p-3 rounded-xl bg-[#131926] border border-[#1E293B] space-y-2.5">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
                 <label className="text-[#94A3B8] font-bold flex items-center gap-1.5">
                   <Package size={13} className="text-[#00E5FF]" />
-                  Explorar Inventario PhoneFix
+                  Inventario Propio
                 </label>
-                {selectedProductId && (
+
+                {/* Filtros opcionales de categoría (sin botón "Todos": clic de nuevo deselecciona) */}
+                {!selectedProduct && (
+                  <div className="flex items-center gap-1">
+                    {([
+                      ['REPUESTO', 'Repuesto'],
+                      ['ACCESORIO', 'Accesorio'],
+                      ['SERVICIO', 'Servicio'],
+                    ] as const).map(([catKey, catLbl]) => {
+                      const active = inventoryCat === catKey;
+                      return (
+                        <button
+                          key={catKey}
+                          type="button"
+                          onClick={() => {
+                            setInventoryCat(active ? null : catKey);
+                            setIsInventoryOpen(true);
+                          }}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer ${
+                            active
+                              ? 'bg-[#00E5FF]/20 text-[#00E5FF] border border-[#00E5FF]/40'
+                              : 'bg-[#0D121F] text-slate-400 border border-[#1E293B] hover:text-white'
+                          }`}
+                        >
+                          {catLbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {selectedProduct ? (
+                /* Chip del producto seleccionado con botón X para deseleccionar */
+                <div className="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-cyan-500/15 border border-cyan-400/50 text-white">
+                  <div className="min-w-0">
+                    <div className="font-bold truncate flex items-center gap-1.5">
+                      <Check size={13} className="text-cyan-400 shrink-0" />
+                      <span className="truncate">{selectedProduct.name}</span>
+                    </div>
+                    <div className="text-[10px] text-cyan-200/80">
+                      {selectedProduct.category} {selectedProduct.isStockManaged ? `• Stock: ${selectedProduct.stock}` : '• Sin límite stock'}
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedProductId(null);
-                      setName('');
-                      setCost(0);
-                      setPrice(0);
+                    onClick={handleClearProduct}
+                    title="Quitar selección"
+                    className="p-1.5 rounded-lg bg-black/30 hover:bg-red-500/20 text-slate-300 hover:text-red-300 transition cursor-pointer shrink-0"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : (
+                /* Buscador desplegable compacto (ahorra espacio en pantalla) */
+                <div className="relative">
+                  <Search size={13} className="absolute left-3 top-2.5 text-slate-500" />
+                  <input
+                    type="text"
+                    value={inventorySearch}
+                    onFocus={() => setIsInventoryOpen(true)}
+                    onChange={e => {
+                      setInventorySearch(e.target.value);
+                      setIsInventoryOpen(true);
                     }}
-                    className="text-[10px] text-amber-400 hover:underline font-bold cursor-pointer"
-                  >
-                    Limpiar selección (manual)
-                  </button>
-                )}
-              </div>
-
-              {/* Buscador + Filtros rápidos de categoría */}
-              <div className="relative">
-                <Search size={13} className="absolute left-3 top-2.5 text-slate-500" />
-                <input
-                  type="text"
-                  value={inventorySearch}
-                  onChange={e => setInventorySearch(e.target.value)}
-                  placeholder="Buscar pantalla, vidrio templado, funda, batería..."
-                  className="w-full pl-8 pr-3 py-2 bg-[#0D121F] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white placeholder-[#64748B] outline-none"
-                />
-              </div>
-
-              <div className="flex items-center gap-1 flex-wrap">
-                {([
-                  ['ALL', 'Todos'],
-                  ['ACCESORIO', 'Accesorios'],
-                  ['REPUESTO', 'Repuestos'],
-                  ['SERVICIO', 'Servicios']
-                ] as const).map(([catKey, catLbl]) => (
-                  <button
-                    key={catKey}
-                    type="button"
-                    onClick={() => setInventoryCat(catKey)}
-                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer ${
-                      inventoryCat === catKey
-                        ? 'bg-[#00E5FF]/20 text-[#00E5FF] border border-[#00E5FF]/40'
-                        : 'bg-[#0D121F] text-slate-400 border border-[#1E293B] hover:text-white'
-                    }`}
-                  >
-                    {catLbl}
-                  </button>
-                ))}
-              </div>
-
-              {/* Lista táctil de productos */}
-              <div className="max-h-36 overflow-y-auto space-y-1 pr-1">
-                {filteredProducts.length === 0 ? (
-                  <p className="text-center text-[11px] text-slate-500 py-3">
-                    No hay coincidencias en inventario. Puedes escribir el ítem manualmente abajo.
-                  </p>
-                ) : (
-                  filteredProducts.map(p => {
-                    const isSelected = selectedProductId === p.id;
-                    return (
+                    placeholder={
+                      inventoryCat
+                        ? `Buscar en ${inventoryCat.toLowerCase()}s...`
+                        : 'Buscar en inventario (todos)...'
+                    }
+                    className="w-full pl-8 pr-8 py-2 bg-[#0D121F] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white placeholder-[#64748B] outline-none"
+                  />
+                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                    {inventorySearch && (
                       <button
-                        key={p.id}
                         type="button"
-                        onClick={() => handleSelectProduct(p)}
-                        className={`w-full text-left px-3 py-2 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer ${
-                          isSelected
-                            ? 'bg-cyan-500/15 border-cyan-400 text-white'
-                            : 'bg-[#0D121F] border-[#1E293B] text-slate-300 hover:border-slate-600'
-                        }`}
+                        onClick={() => setInventorySearch('')}
+                        title="Limpiar búsqueda"
+                        className="p-0.5 text-slate-400 hover:text-white cursor-pointer"
                       >
-                        <div className="min-w-0">
-                          <div className="font-bold truncate flex items-center gap-1.5">
-                            {isSelected && <Check size={12} className="text-cyan-400 shrink-0" />}
-                            <span className="truncate">{p.name}</span>
-                          </div>
-                          <div className="text-[10px] text-slate-400">
-                            {p.category} {p.isStockManaged ? `• Stock: ${p.stock}` : '• Sin límite stock'}
-                            {p.location ? ` • ${p.location}` : ''}
-                          </div>
-                        </div>
-                        <span className="font-mono font-extrabold text-[#00E5FF] shrink-0">
-                          Bs. {Number(p.salePrice).toFixed(0)}
-                        </span>
+                        <X size={13} />
                       </button>
-                    );
-                  })
-                )}
-              </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsInventoryOpen(prev => !prev)}
+                      title={isInventoryOpen ? 'Colapsar lista' : 'Desplegar lista'}
+                      className="p-0.5 text-slate-400 hover:text-[#00E5FF] cursor-pointer"
+                    >
+                      <ChevronDown
+                        size={14}
+                        className={`transition-transform duration-150 ${isInventoryOpen ? 'rotate-180 text-[#00E5FF]' : ''}`}
+                      />
+                    </button>
+                  </div>
+
+                  {isInventoryOpen && (
+                    <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 bg-[#0D121F] border border-[#1E293B] rounded-xl shadow-2xl max-h-44 overflow-y-auto p-1 space-y-1">
+                      {filteredProducts.length === 0 ? (
+                        <p className="text-center text-[11px] text-slate-500 py-3 px-2">
+                          Sin coincidencias. Puedes escribir el componente manualmente abajo.
+                        </p>
+                      ) : (
+                        filteredProducts.map(p => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            onClick={() => handleSelectProduct(p)}
+                            className="w-full text-left px-3 py-2 rounded-lg hover:bg-cyan-500/15 text-slate-200 hover:text-white transition flex items-center justify-between gap-2 cursor-pointer"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-bold truncate">{p.name}</div>
+                              <div className="text-[10px] text-slate-400">
+                                {p.category} {p.isStockManaged ? `• Stock: ${p.stock}` : '• Sin límite'}
+                                {p.location ? ` • ${p.location}` : ''}
+                              </div>
+                            </div>
+                            <span className="font-mono font-extrabold text-[#00E5FF] shrink-0">
+                              Bs. {Number(p.salePrice).toFixed(0)}
+                            </span>
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
-            <div className="p-3 rounded-xl bg-[#131926] border border-[#1E293B] space-y-2.5">
+            <div ref={supplierBoxRef} className="p-3 rounded-xl bg-[#131926] border border-[#1E293B] space-y-2">
               <div className="flex items-center justify-between">
-                <label className="text-[#94A3B8] font-bold">Seleccionar Caseta / Proveedor</label>
+                <label className="text-[#94A3B8] font-bold">Caseta / Proveedor Externo</label>
                 <button
                   type="button"
                   onClick={() => setIsSupplierModalOpen(true)}
@@ -319,67 +414,121 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
                 </button>
               </div>
 
-              <div className="relative">
-                <Search size={13} className="absolute left-3 top-2.5 text-slate-500" />
-                <input
-                  type="text"
-                  value={supplierSearch}
-                  onChange={e => setSupplierSearch(e.target.value)}
-                  placeholder="Buscar caseta o mercado (ej. Chiriguano, Ramada)..."
-                  className="w-full pl-8 pr-3 py-2 bg-[#0D121F] border border-[#1E293B] focus:border-[#F59E0B] rounded-xl text-white placeholder-[#64748B] outline-none"
-                />
-              </div>
-
-              <div className="max-h-28 overflow-y-auto space-y-1 pr-1">
-                {externalSuppliers.length === 0 ? (
-                  <p className="text-center text-[11px] text-slate-500 py-2">
-                    Sin casetas externas registradas. Crea una con "+ Nueva Caseta".
-                  </p>
-                ) : (
-                  externalSuppliers.map(s => {
-                    const isSelected = supplierId === s.id;
-                    return (
+              {selectedSupplier ? (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-400/50 text-white">
+                  <div className="min-w-0">
+                    <div className="font-bold truncate flex items-center gap-1.5">
+                      <Check size={13} className="text-amber-400 shrink-0" />
+                      <span className="truncate">{selectedSupplier.name}</span>
+                    </div>
+                    {(selectedSupplier.marketPlace || selectedSupplier.boothNumber) && (
+                      <div className="text-[10px] text-amber-200/80 truncate">
+                        {selectedSupplier.marketPlace || ''} {selectedSupplier.boothNumber ? `• ${selectedSupplier.boothNumber}` : ''}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSupplierId(null);
+                      setSupplierSearch('');
+                    }}
+                    title="Quitar caseta"
+                    className="p-1.5 rounded-lg bg-black/30 hover:bg-red-500/20 text-slate-300 hover:text-red-300 transition cursor-pointer shrink-0"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              ) : (
+                <div className="relative">
+                  <Search size={13} className="absolute left-3 top-2.5 text-slate-500" />
+                  <input
+                    type="text"
+                    value={supplierSearch}
+                    onFocus={() => setIsSupplierOpen(true)}
+                    onChange={e => {
+                      setSupplierSearch(e.target.value);
+                      setIsSupplierOpen(true);
+                    }}
+                    placeholder="Clic para ver o buscar caseta / mercado..."
+                    className="w-full pl-8 pr-8 py-2 bg-[#0D121F] border border-[#1E293B] focus:border-[#F59E0B] rounded-xl text-white placeholder-[#64748B] outline-none"
+                  />
+                  <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                    {supplierSearch && (
                       <button
-                        key={s.id}
                         type="button"
-                        onClick={() => setSupplierId(isSelected ? null : s.id)}
-                        className={`w-full text-left px-3 py-2 rounded-xl border transition flex items-center justify-between gap-2 cursor-pointer ${
-                          isSelected
-                            ? 'bg-amber-500/15 border-amber-400 text-white'
-                            : 'bg-[#0D121F] border-[#1E293B] text-slate-300 hover:border-slate-600'
-                        }`}
+                        onClick={() => setSupplierSearch('')}
+                        title="Limpiar búsqueda"
+                        className="p-0.5 text-slate-400 hover:text-white cursor-pointer"
                       >
-                        <div className="min-w-0">
-                          <div className="font-bold truncate flex items-center gap-1.5">
-                            {isSelected && <Check size={12} className="text-amber-400 shrink-0" />}
-                            <span className="truncate">{s.name}</span>
-                          </div>
-                          {(s.marketPlace || s.boothNumber) && (
-                            <div className="text-[10px] text-slate-400 truncate">
-                              {s.marketPlace || ''} {s.boothNumber ? `• ${s.boothNumber}` : ''}
-                            </div>
-                          )}
-                        </div>
+                        <X size={13} />
                       </button>
-                    );
-                  })
-                )}
-              </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsSupplierOpen(prev => !prev)}
+                      title={isSupplierOpen ? 'Colapsar casetas' : 'Desplegar casetas'}
+                      className="p-0.5 text-slate-400 hover:text-[#F59E0B] cursor-pointer"
+                    >
+                      <ChevronDown
+                        size={14}
+                        className={`transition-transform duration-150 ${isSupplierOpen ? 'rotate-180 text-[#F59E0B]' : ''}`}
+                      />
+                    </button>
+                  </div>
+
+                  {isSupplierOpen && (
+                    <div className="absolute left-0 right-0 top-[calc(100%+4px)] z-30 bg-[#0D121F] border border-[#1E293B] rounded-xl shadow-2xl max-h-40 overflow-y-auto p-1 space-y-1">
+                      {externalSuppliers.length === 0 ? (
+                        <p className="text-center text-[11px] text-slate-500 py-3 px-2">
+                          Sin casetas registradas. Crea una con "+ Nueva Caseta".
+                        </p>
+                      ) : (
+                        externalSuppliers.map(s => (
+                          <button
+                            key={s.id}
+                            type="button"
+                            onClick={() => {
+                              setSupplierId(s.id);
+                              setSupplierSearch('');
+                              setIsSupplierOpen(false);
+                            }}
+                            className="w-full text-left px-3 py-2 rounded-lg hover:bg-amber-500/15 text-slate-200 hover:text-white transition cursor-pointer"
+                          >
+                            <div className="font-bold truncate">{s.name}</div>
+                            {(s.marketPlace || s.boothNumber) && (
+                              <div className="text-[10px] text-slate-400 truncate">
+                                {s.marketPlace || ''} {s.boothNumber ? `• ${s.boothNumber}` : ''}
+                              </div>
+                            )}
+                          </button>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
-          {/* Descripción */}
-          <div className="space-y-1.5">
-            <label className="text-[#94A3B8] font-semibold">Descripción de la Pieza, Accesorio o Servicio *</label>
-            <input
-              type="text"
-              required
-              value={name}
-              onChange={e => setName(e.target.value)}
-              placeholder="Ej. Pantalla OLED Original, Vidrio Templado 9D, Pin de Carga..."
-              className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] outline-none focus:border-[#00E5FF]"
-            />
-          </div>
+          {/* Descripción manual: se oculta si ya se seleccionó un producto del inventario propio */}
+          {(sourceType === 'EXTERNAL' || !selectedProduct) && (
+            <div className="space-y-1.5">
+              <label className="text-[#94A3B8] font-semibold">
+                {sourceType === 'EXTERNAL'
+                  ? 'Descripción del Repuesto / Componente Comprado *'
+                  : 'Descripción Manual (si no está en inventario) *'}
+              </label>
+              <input
+                type="text"
+                required
+                value={name}
+                onChange={e => setName(e.target.value)}
+                placeholder="Ej. Pantalla OLED Original, Vidrio Templado 9D, Pin de Carga..."
+                className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] outline-none focus:border-[#00E5FF]"
+              />
+            </div>
+          )}
 
           {/* Indicador de Presupuesto */}
           {budgetCap > 0 && (

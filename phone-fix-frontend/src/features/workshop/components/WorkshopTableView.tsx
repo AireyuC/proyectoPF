@@ -55,7 +55,14 @@ export const WorkshopTableView: React.FC<WorkshopTableViewProps> = ({
                 }`}
               >
                 <td className="py-3 px-4 font-mono font-extrabold text-[#00E5FF] group-hover:underline whitespace-nowrap">
-                  #{order.ticketNumber}
+                  <div className="flex items-center gap-1.5">
+                    <span>#{order.ticketNumber}</span>
+                    {order.isQuickService && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-sans font-bold text-[9px] no-underline">
+                        ⚡ Rápido
+                      </span>
+                    )}
+                  </div>
                 </td>
 
                 <td className="py-3 px-4 whitespace-nowrap">

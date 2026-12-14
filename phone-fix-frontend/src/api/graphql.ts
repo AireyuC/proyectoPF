@@ -145,8 +145,10 @@ export const GET_REPAIR_ORDERS = gql`
       ticketNumber
       clientId
       clientName
+      clientCi
       clientPhone
       clientPhoneReference
+      isQuickService
       device {
         id
         brand
@@ -231,8 +233,10 @@ export const GET_REPAIR_ORDER = gql`
       ticketNumber
       clientId
       clientName
+      clientCi
       clientPhone
       clientPhoneReference
+      isQuickService
       device {
         id
         brand
@@ -1129,6 +1133,72 @@ export const UPLOAD_DEVICE_PHOTO = gql`
 export const DISCARD_PHOTO_UPLOAD_SESSION = gql`
   mutation DiscardPhotoUploadSession($sessionToken: String!) {
     discardPhotoUploadSession(sessionToken: $sessionToken)
+  }
+`;
+
+export const CREATE_QUICK_SERVICE_ORDER = gql`
+  mutation CreateQuickServiceOrder($input: CreateQuickServiceInput!) {
+    createQuickServiceOrder(input: $input) {
+      id
+      ticketNumber
+      clientId
+      clientName
+      clientCi
+      status
+      isQuickService
+      estimatedTotal
+      issueDescription
+      device {
+        brand
+        model
+      }
+    }
+  }
+`;
+
+export const COMPLETE_QUICK_SERVICE_ORDER = gql`
+  mutation CompleteQuickServiceOrder(
+    $ticketNumber: String!
+    $totalPrice: Float!
+    $paymentCash: Float!
+    $paymentQr: Float!
+  ) {
+    completeQuickServiceOrder(
+      ticketNumber: $ticketNumber
+      totalPrice: $totalPrice
+      paymentCash: $paymentCash
+      paymentQr: $paymentQr
+    ) {
+      id
+      ticketNumber
+      status
+      estimatedTotal
+      totalCollected
+    }
+  }
+`;
+
+export const DISMISS_QUICK_SERVICE_ORDER = gql`
+  mutation DismissQuickServiceOrder($ticketNumber: String!, $reason: String) {
+    dismissQuickServiceOrder(ticketNumber: $ticketNumber, reason: $reason) {
+      id
+      ticketNumber
+      status
+    }
+  }
+`;
+
+export const CONVERT_QUICK_SERVICE_TO_NORMAL = gql`
+  mutation ConvertQuickServiceToNormal($input: ConvertQuickServiceInput!) {
+    convertQuickServiceToNormal(input: $input) {
+      id
+      ticketNumber
+      status
+      isQuickService
+      clientName
+      clientPhone
+      estimatedTotal
+    }
   }
 `;
 

@@ -14,7 +14,9 @@ import {
   RefreshCw,
   ShieldAlert,
   Smartphone,
-  X
+  X,
+  Zap,
+  Wrench
 } from 'lucide-react';
 import { WhatsAppActionButton } from '../../../components/common/WhatsAppActionButton';
 import { DevicePhotoInspection } from '../components/DevicePhotoInspection';
@@ -22,11 +24,15 @@ import { ClientSelectorSection, type SelectedClientInfo } from '../components/Cl
 import { DeviceAndSecuritySection } from '../components/DeviceAndSecuritySection';
 import { WorkAndConditionSection } from '../components/WorkAndConditionSection';
 import { QuoteAndScheduleSection } from '../components/QuoteAndScheduleSection';
+import { QuickServicePanel } from '../components/QuickServicePanel';
+import { ActiveQuickServicesList, type ActiveQuickOrder } from '../components/ActiveQuickServicesList';
 import {
   CREATE_CLIENT,
   CREATE_REPAIR_ORDER,
+  CONVERT_QUICK_SERVICE_TO_NORMAL,
   GET_CLIENTS,
   GET_CURRENT_CASH_SESSION,
+  GET_REPAIR_ORDERS,
   CREATE_PHOTO_UPLOAD_SESSION,
   GET_PHOTO_UPLOAD_SESSION,
   DISCARD_PHOTO_UPLOAD_SESSION,
@@ -124,10 +130,10 @@ export const NewOrderPage: React.FC = () => {
 
   // Cotización, Adelanto y Calendario
   const [isPendingQuote, setIsPendingQuote] = useState(false);
-  const [estimatedTotal, setEstimatedTotal] = useState<number | ''>(0);
+  const [estimatedTotal, setEstimatedTotal] = useState<number | ''>('');
   const [hasDeposit, setHasDeposit] = useState(false);
-  const [depositCash, setDepositCash] = useState<number | ''>(0);
-  const [depositQr, setDepositQr] = useState<number | ''>(0);
+  const [depositCash, setDepositCash] = useState<number | ''>('');
+  const [depositQr, setDepositQr] = useState<number | ''>('');
   const [deliveryPromiseDate, setDeliveryPromiseDate] = useState('');
   const [calendarViewDate, setCalendarViewDate] = useState(() => new Date());
   const [deliveryShift, setDeliveryShift] = useState<'MANANA' | 'TARDE' | ''>('');
@@ -165,9 +171,20 @@ export const NewOrderPage: React.FC = () => {
 
   const [createClientMutation] = useMutation<any>(CREATE_CLIENT);
   const [createOrderMutation, { loading: creatingOrder }] = useMutation<any>(CREATE_REPAIR_ORDER);
+  const [convertQuickMutation, { loading: convertingOrder }] = useMutation<any>(CONVERT_QUICK_SERVICE_TO_NORMAL, {
+    refetchQueries: [{ query: GET_REPAIR_ORDERS, variables: { status: 'EN_PROCESO' } }],
+  });
   const [createPhotoSessionMutation, { loading: startingSession }] = useMutation<any>(CREATE_PHOTO_UPLOAD_SESSION);
   const [discardPhotoSessionMutation, { loading: cancelingSession }] = useMutation<any>(DISCARD_PHOTO_UPLOAD_SESSION);
   const [generateReceiptMutation, { loading: generatingReceipt }] = useMutation<any>(GENERATE_REPAIR_INVOICE);
+
+  // Modo Servicio Rápido y Conversión a Diagnóstico
+  const [isQuickMode, setIsQuickMode] = useState(false);
+  const [convertingQuickOrder, setConvertingQuickOrder] = useState<ActiveQuickOrder | null>(null);
+  const [convertClientPhone, setConvertClientPhone] = useState('');
+  const [convertClientPhoneRef, setConvertClientPhoneRef] = useState('');
+  const [convertClientAddress, setConvertClientAddress] = useState('');
+  const [quickToastMsg, setQuickToastMsg] = useState('');
 
   // Restaurar sesión activa si se recargó la pestaña
   const { data: restoredSessionData } = useQuery<any>(GET_PHOTO_UPLOAD_SESSION, {
@@ -237,8 +254,11 @@ export const NewOrderPage: React.FC = () => {
 
   const handleStartNewReception = async () => {
     setErrorMessage('');
+    setQuickToastMsg('');
     if (!isCajaOpen && !adminViewOnlyMode) return;
     if (adminViewOnlyMode && !isCajaOpen) {
+      setIsQuickMode(false);
+      setConvertingQuickOrder(null);
       setIsFormActive(true);
       setReservedTicketNumber('MODO-CONSULTA');
       return;
@@ -250,10 +270,75 @@ export const NewOrderPage: React.FC = () => {
         setPhotoSessionToken(session.token);
         setReservedTicketNumber(session.reservedTicketNumber || null);
         setUploadedPhotosCount(0);
+        setIsQuickMode(false);
+        setConvertingQuickOrder(null);
         setIsFormActive(true);
       }
     } catch (err: any) {
       setErrorMessage(err.message || 'No se pudo iniciar la reserva del ticket de recepción.');
+    }
+  };
+
+  const handleStartQuickService = async () => {
+    setErrorMessage('');
+    setQuickToastMsg('');
+    if (!isCajaOpen) {
+      setErrorMessage('Caja Cerrada: Abre la caja diaria antes de registrar servicios rápidos.');
+      return;
+    }
+    try {
+      const res = await createPhotoSessionMutation();
+      const session = res.data?.createPhotoUploadSession;
+      if (session?.token) {
+        setPhotoSessionToken(session.token);
+        setReservedTicketNumber(session.reservedTicketNumber || null);
+        setConvertingQuickOrder(null);
+        setIsQuickMode(true);
+        setIsFormActive(true);
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'No se pudo reservar el ticket para el servicio rápido.');
+    }
+  };
+
+  const handleEscalateQuickToNormal = async (order: ActiveQuickOrder) => {
+    setErrorMessage('');
+    setQuickToastMsg('');
+    if (!isCajaOpen) {
+      setErrorMessage('Caja Cerrada: Abre la caja diaria antes de pasar el equipo a Diagnóstico.');
+      return;
+    }
+    try {
+      // Crear una sesión de fotos limpia para capturar las 6 fotos del equipo manteniendo el ticket #PF existente
+      const res = await createPhotoSessionMutation();
+      const session = res.data?.createPhotoUploadSession;
+      setPhotoSessionToken(session?.token || null);
+      setReservedTicketNumber(order.ticketNumber);
+      setUploadedPhotosCount(0);
+      setConvertingQuickOrder(order);
+      setSelectedClient({
+        id: order.clientId,
+        fullName: order.clientName,
+        phonePrimary: order.clientPhone || '',
+        ci: order.clientCi || null,
+      });
+      setConvertClientPhone(order.clientPhone || '');
+      setConvertClientPhoneRef('');
+      setConvertClientAddress('');
+      setDeviceBrand(order.device.brand || '');
+      setDeviceModel(order.device.model || '');
+      setDeviceColor('');
+      setDeviceImei('');
+      setDevicePasscode('');
+      setPatternSequence([]);
+      setSelectedRepairs([]);
+      setCustomRepairInput(`Revisión tras intento rápido (${order.issueDescription})`);
+      setSelectedIssues([]);
+      setCustomIssueInput('');
+      setIsQuickMode(false);
+      setIsFormActive(true);
+    } catch (err: any) {
+      setErrorMessage(err.message || 'No se pudo iniciar el formulario de conversión a Diagnóstico.');
     }
   };
 
@@ -270,10 +355,10 @@ export const NewOrderPage: React.FC = () => {
     setSelectedIssues([]);
     setCustomIssueInput('');
     setIsPendingQuote(false);
-    setEstimatedTotal(0);
+    setEstimatedTotal('');
     setHasDeposit(false);
-    setDepositCash(0);
-    setDepositQr(0);
+    setDepositCash('');
+    setDepositQr('');
     setDeliveryPromiseDate('');
     setDeliveryShift('');
     setDeliveryTime('');
@@ -293,6 +378,8 @@ export const NewOrderPage: React.FC = () => {
     sessionStorage.removeItem('phonefix_active_reception_session');
     clearFormFields();
     setCreatedOrder(null);
+    setIsQuickMode(false);
+    setConvertingQuickOrder(null);
     setIsFormActive(false);
   };
 
@@ -300,6 +387,8 @@ export const NewOrderPage: React.FC = () => {
     sessionStorage.removeItem('phonefix_active_reception_session');
     clearFormFields();
     setCreatedOrder(null);
+    setIsQuickMode(false);
+    setConvertingQuickOrder(null);
     setIsFormActive(false);
   };
 
@@ -430,7 +519,51 @@ export const NewOrderPage: React.FC = () => {
       if (physicalDesc) finalIssueDescription += ` | INGRESO: ${physicalDesc}`;
       if (scheduleInfo) finalIssueDescription += ` | ${scheduleInfo}`;
 
-      const orderRes = await createOrderMutation({
+      let orderRes;
+      if (convertingQuickOrder) {
+        if (!convertClientPhone.trim()) {
+          setErrorMessage('Ingresa el número de Teléfono / WhatsApp del cliente para completar el ingreso a taller.');
+          return;
+        }
+        orderRes = await convertQuickMutation({
+          variables: {
+            input: {
+              ticketNumber: convertingQuickOrder.ticketNumber,
+              clientPhone: convertClientPhone.trim(),
+              clientPhoneReference: convertClientPhoneRef.trim() || null,
+              clientAddress: convertClientAddress.trim() || null,
+              brand: deviceBrand.trim(),
+              model: deviceModel.trim(),
+              color: deviceColor.trim() || null,
+              imei: deviceImei.trim() || null,
+              passcode: passcodeFinal,
+              physicalCondition: allIssues,
+              issueDescription: finalIssueDescription,
+              authorizedWork: workRequested,
+              estimatedTotal: quotedNumeric,
+              depositCash: hasDeposit ? Number(depositCash || 0) : 0,
+              depositQr: hasDeposit ? Number(depositQr || 0) : 0,
+              deliveryPromiseDate: deliveryPromiseDate || null,
+              photoSessionToken: photoSessionToken || null,
+            },
+          },
+        });
+        const converted = orderRes.data?.convertQuickServiceToNormal;
+        if (converted) {
+          sessionStorage.removeItem('phonefix_active_reception_session');
+          setConvertingQuickOrder(null);
+          setCreatedOrder({
+            ...converted,
+            device: `${deviceBrand.trim()} ${deviceModel.trim()}`,
+            clientName: convertingQuickOrder.clientName,
+            clientPhone: convertClientPhone.trim(),
+            clientPhoneReference: convertClientPhoneRef.trim() || null,
+          });
+        }
+        return;
+      }
+
+      orderRes = await createOrderMutation({
         variables: {
           input: {
             clientId: Number(selectedClient.id),
@@ -502,46 +635,117 @@ export const NewOrderPage: React.FC = () => {
         </div>
       )}
 
-      {/* PANTALLA INICIAL DE RESERVA DE TICKET */}
+      {/* PANTALLA INICIAL DE RECEPCIÓN (2 TARJETAS + COLA VIVA DE TRABAJOS RÁPIDOS ABIERTOS) */}
       {!isFormActive ? (
-        <div className="max-w-lg mx-auto my-14 bg-[#0D121F] border border-[#1E293B] rounded-3xl p-8 text-center space-y-5 shadow-2xl">
-          <div className="w-14 h-14 rounded-2xl bg-[#00E5FF]/12 border border-[#00E5FF]/35 text-[#00E5FF] flex items-center justify-center mx-auto">
-            <Smartphone size={28} />
-          </div>
-          <div className="space-y-1.5">
-            <h2 className="text-xl font-extrabold text-white">Recepción de Equipos</h2>
-            <p className="text-xs text-[#94A3B8] leading-relaxed">
-              Al iniciar, el sistema reserva un <strong className="text-white">Nº de Ticket exclusivo</strong> para tu sesión, evitando choques de fotos si dos personas atienden en paralelo.
-            </p>
-          </div>
+        <div className="max-w-4xl mx-auto my-6 space-y-5">
+          {quickToastMsg && (
+            <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center justify-between gap-2">
+              <span>{quickToastMsg}</span>
+              <button type="button" onClick={() => setQuickToastMsg('')} className="text-emerald-200 hover:text-white cursor-pointer">
+                <X size={14} />
+              </button>
+            </div>
+          )}
 
           {errorMessage && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/35 text-rose-300 text-xs flex items-center gap-2 text-left">
+            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/35 text-rose-300 text-xs flex items-center gap-2">
               <AlertCircle size={15} className="shrink-0" />
               <span>{errorMessage}</span>
             </div>
           )}
 
-          <button
-            type="button"
-            disabled={startingSession || (!isCajaOpen && !adminViewOnlyMode)}
-            onClick={handleStartNewReception}
-            className="w-full py-3.5 px-6 rounded-xl bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] font-extrabold text-sm flex items-center justify-center gap-2 shadow-lg shadow-[#00E5FF]/20 transition cursor-pointer disabled:opacity-50"
-          >
-            {startingSession ? <RefreshCw size={16} className="animate-spin" /> : <Plus size={18} />}
-            <span>{startingSession ? 'Reservando Ticket...' : 'Añadir Dispositivo / Iniciar Recepción'}</span>
-          </button>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Tarjeta 1: Ingreso Normal (flujo actual directo) */}
+            <button
+              type="button"
+              disabled={startingSession || (!isCajaOpen && !adminViewOnlyMode)}
+              onClick={handleStartNewReception}
+              className="bg-[#0D121F] border border-[#1E293B] hover:border-[#00E5FF]/60 rounded-2xl p-6 text-left transition group cursor-pointer shadow-xl flex flex-col justify-between gap-4 disabled:opacity-50"
+            >
+              <div className="flex items-start justify-between">
+                <div className="w-12 h-12 rounded-2xl bg-[#00E5FF]/12 border border-[#00E5FF]/35 text-[#00E5FF] flex items-center justify-center">
+                  {startingSession && !isQuickMode ? <RefreshCw size={22} className="animate-spin" /> : <Smartphone size={24} />}
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/30">
+                  Flujo Normal
+                </span>
+              </div>
+              <div>
+                <h2 className="text-lg font-extrabold text-white group-hover:text-[#00E5FF] transition flex items-center gap-2">
+                  <Plus size={18} />
+                  <span>Nuevo Ingreso (Taller)</span>
+                </h2>
+                <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
+                  Reserva un ticket exclusivo y abre el formulario completo: 6 fotos, PIN/Patrón, estado físico, cotización y adelanto.
+                </p>
+              </div>
+            </button>
+
+            {/* Tarjeta 2: Servicio Rápido / Limpieza / Accesorio */}
+            <button
+              type="button"
+              disabled={startingSession || !isCajaOpen}
+              onClick={handleStartQuickService}
+              className="bg-[#0D121F] border border-[#1E293B] hover:border-amber-400/60 rounded-2xl p-6 text-left transition group cursor-pointer shadow-xl flex flex-col justify-between gap-4 disabled:opacity-50"
+            >
+              <div className="flex items-start justify-between">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-400 flex items-center justify-center">
+                  {startingSession && isQuickMode ? <RefreshCw size={22} className="animate-spin" /> : <Zap size={24} />}
+                </div>
+                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                  Sin bloquear mostrador
+                </span>
+              </div>
+              <div>
+                <h2 className="text-lg font-extrabold text-white group-hover:text-amber-300 transition flex items-center gap-2">
+                  <span>⚡ Servicio Rápido / Limpieza</span>
+                </h2>
+                <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
+                  Limpiezas, registro de chip o accesorios (propia u otra caseta). Registra en curso y libera Recepción al instante.
+                </p>
+              </div>
+            </button>
+          </div>
+
+          {/* Cola exclusiva de Trabajos Rápidos Abiertos */}
+          <ActiveQuickServicesList
+            onEscalateToNormal={handleEscalateQuickToNormal}
+            onNotify={(msg) => setQuickToastMsg(msg)}
+          />
         </div>
+      ) : isQuickMode ? (
+        <QuickServicePanel
+          reservedTicketNumber={reservedTicketNumber}
+          photoSessionToken={photoSessionToken}
+          brandPresets={brandPresets}
+          clients={clientsList}
+          onCancel={handleCancelReception}
+          onRegistered={(tk) => {
+            sessionStorage.removeItem('phonefix_active_reception_session');
+            setPhotoSessionToken(null);
+            setReservedTicketNumber(null);
+            setIsQuickMode(false);
+            setIsFormActive(false);
+            setQuickToastMsg(`⚡ Ticket #${tk} registrado en Trabajos Rápidos Abiertos. Recepción libre.`);
+          }}
+        />
       ) : (
         /* FORMULARIO LIMPIO EN 2 COLUMNAS CON DIVISORES FINOS */
         <form onSubmit={handleSubmit} className="space-y-5">
           {/* Cabecera 1 sola línea */}
           <div className="pb-3.5 border-b border-[#1E293B] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 flex-wrap">
-              <h2 className="text-xl font-extrabold text-white tracking-tight">Nueva Recepción</h2>
+              <h2 className="text-xl font-extrabold text-white tracking-tight">
+                {convertingQuickOrder ? 'Completar Ingreso a Diagnóstico' : 'Nueva Recepción'}
+              </h2>
               {reservedTicketNumber && (
                 <span className="px-2.5 py-1 rounded-lg bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/35 font-mono font-extrabold text-xs">
                   #{reservedTicketNumber}
+                </span>
+              )}
+              {convertingQuickOrder && (
+                <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 text-amber-300 border border-amber-500/35 text-[11px] font-bold flex items-center gap-1">
+                  <Wrench size={12} /> Escalado desde Servicio Rápido
                 </span>
               )}
               {adminViewOnlyMode && (
@@ -553,11 +757,11 @@ export const NewOrderPage: React.FC = () => {
 
             <button
               type="button"
-              disabled={cancelingSession || creatingOrder}
+              disabled={cancelingSession || creatingOrder || convertingOrder}
               onClick={handleCancelReception}
               className="px-3 py-1.5 rounded-xl border border-rose-500/35 text-rose-400 hover:bg-rose-500/15 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
             >
-              <X size={14} /> Descartar y Liberar Ticket
+              <X size={14} /> {convertingQuickOrder ? 'Volver (Mantener en Rápidos)' : 'Descartar y Liberar Ticket'}
             </button>
           </div>
 
@@ -572,12 +776,59 @@ export const NewOrderPage: React.FC = () => {
           <div className="grid grid-cols-1 lg:grid-cols-[400px_1fr] gap-6 items-start">
             {/* COLUMNA IZQUIERDA: 1. CLIENTE + 2. FOTOS */}
             <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl p-5">
-              <ClientSelectorSection
-                clients={clientsList}
-                selectedClient={selectedClient}
-                onSelectClient={setSelectedClient}
-                onCreateClient={handleCreateClientInline}
-              />
+              {convertingQuickOrder ? (
+                <section className="pb-4 mb-4 border-b border-[#1E293B]/60 text-xs space-y-2.5">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#64748B] block">
+                    1. Completar Datos del Cliente
+                  </span>
+                  <div className="p-3 rounded-xl bg-[#131926] border border-[#1E293B] space-y-1">
+                    <div className="font-bold text-white text-sm">{convertingQuickOrder.clientName}</div>
+                    {convertingQuickOrder.clientCi && (
+                      <div className="text-[11px] text-[#94A3B8]">CI: {convertingQuickOrder.clientCi}</div>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-amber-300 mb-1">Teléfono / WhatsApp *</label>
+                      <input
+                        type="text"
+                        required
+                        value={convertClientPhone}
+                        onChange={(e) => setConvertClientPhone(e.target.value)}
+                        placeholder="Ej. 76543210"
+                        className="w-full px-3 py-2 bg-[#080B11] border border-amber-400/50 focus:border-[#00E5FF] rounded-xl text-white placeholder-[#64748B] outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-[#94A3B8] mb-1">Tel. Referencia (Opcional)</label>
+                      <input
+                        type="text"
+                        value={convertClientPhoneRef}
+                        onChange={(e) => setConvertClientPhoneRef(e.target.value)}
+                        placeholder="Opcional"
+                        className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white placeholder-[#64748B] outline-none"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-[#94A3B8] mb-1">Dirección (Opcional)</label>
+                    <input
+                      type="text"
+                      value={convertClientAddress}
+                      onChange={(e) => setConvertClientAddress(e.target.value)}
+                      placeholder="Barrio / Calle..."
+                      className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white placeholder-[#64748B] outline-none"
+                    />
+                  </div>
+                </section>
+              ) : (
+                <ClientSelectorSection
+                  clients={clientsList}
+                  selectedClient={selectedClient}
+                  onSelectClient={setSelectedClient}
+                  onCreateClient={handleCreateClientInline}
+                />
+              )}
 
               <section className="text-xs">
                 <div className="flex items-center justify-between mb-2.5">

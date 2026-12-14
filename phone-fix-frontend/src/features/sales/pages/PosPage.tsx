@@ -65,16 +65,16 @@ export const PosPage: React.FC = () => {
   // Venta Libre / Al Aire (Manual)
   const [showManualModal, setShowManualModal] = useState(false);
   const [manualName, setManualName] = useState('');
-  const [manualPrice, setManualPrice] = useState<number | ''>(0);
-  const [manualCost, setManualCost] = useState<number | ''>(0);
+  const [manualPrice, setManualPrice] = useState<number | ''>('');
+  const [manualCost, setManualCost] = useState<number | ''>('');
   const [manualSaveCatalog, setManualSaveCatalog] = useState(false);
 
   // Formulario Cobro Bicanal + Descuento Opcional
-  const [payCash, setPayCash] = useState<number | ''>(0);
-  const [payQr, setPayQr] = useState<number | ''>(0);
-  const [cashReceived, setCashReceived] = useState<number | ''>(0);
+  const [payCash, setPayCash] = useState<number | ''>('');
+  const [payQr, setPayQr] = useState<number | ''>('');
+  const [cashReceived, setCashReceived] = useState<number | ''>('');
   const [hasDiscount, setHasDiscount] = useState(false);
-  const [discountAmount, setDiscountAmount] = useState<number | ''>(0);
+  const [discountAmount, setDiscountAmount] = useState<number | ''>('');
   const [discountNotes, setDiscountNotes] = useState('');
   const [checkoutError, setCheckoutError] = useState('');
 

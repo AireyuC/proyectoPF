@@ -105,6 +105,7 @@ class RepairOrder(models.Model):
     profit = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Ganancia Neta (Bs.)")
 
     status = models.CharField(max_length=30, choices=Status.choices, default=Status.RECIBIDO, verbose_name="Estado Operativo")
+    is_quick_service = models.BooleanField(default=False, verbose_name="¿Servicio Rápido / Limpieza?")
 
     # --- Política de Abandono (> 3 Meses / 90 Días) ---
     is_abandoned = models.BooleanField(default=False, verbose_name="¿Declarado en abandono?")

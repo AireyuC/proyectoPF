@@ -23,14 +23,14 @@ export const InventoryPage: React.FC = () => {
   
   // Modal de Ajuste de Stock
   const [adjustingProduct, setAdjustingProduct] = useState<any | null>(null);
-  const [stockDelta, setStockDelta] = useState<number | ''>(0);
+  const [stockDelta, setStockDelta] = useState<number | ''>('');
 
   // Formulario Nuevo Producto
   const [prodName, setProdName] = useState('');
   const [prodCategory, setProdCategory] = useState('ACCESORIO');
-  const [prodCost, setProdCost] = useState<number | ''>(0);
-  const [prodPrice, setProdPrice] = useState<number | ''>(0);
-  const [prodStock, setProdStock] = useState<number | ''>(0);
+  const [prodCost, setProdCost] = useState<number | ''>('');
+  const [prodPrice, setProdPrice] = useState<number | ''>('');
+  const [prodStock, setProdStock] = useState<number | ''>('');
   const [prodMinStock, setProdMinStock] = useState<number | ''>(2);
   const [prodManaged, setProdManaged] = useState(false);
   const [prodLocation, setProdLocation] = useState('');

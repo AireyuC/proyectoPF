@@ -244,6 +244,7 @@ class RepairOrderType:
     ticket_number: str
     client_id: int
     client_name: str
+    client_ci: Optional[str]
     client_phone: str
     client_phone_reference: Optional[str]
     device: DeviceType
@@ -254,6 +255,7 @@ class RepairOrderType:
     accessories_notes: Optional[str]
     status: str
     status_display: str
+    is_quick_service: bool
     warranty: str
     warranty_display: str
     warranty_custom_notes: Optional[str]
@@ -306,6 +308,7 @@ class RepairOrderType:
             ticket_number=o.ticket_number,
             client_id=o.client.id,
             client_name=o.client.full_name,
+            client_ci=o.client.ci,
             client_phone=o.client.phone_primary,
             client_phone_reference=o.client.phone_reference,
             device=DeviceType.from_model(o.device),
@@ -316,6 +319,7 @@ class RepairOrderType:
             accessories_notes=getattr(o, 'accessories_notes', None),
             status=o.status,
             status_display=o.get_status_display(),
+            is_quick_service=bool(getattr(o, 'is_quick_service', False)),
             warranty=o.warranty,
             warranty_display=o.get_warranty_display(),
             warranty_custom_notes=o.warranty_custom_notes,
@@ -356,6 +360,48 @@ class RepairOrderType:
             parts=[RepairPartItemType.from_model(p) for p in o.parts.all()],
             photos=[DevicePhotoType.from_model(p) for p in o.device.photos.all().order_by('created_at')] if o.device else []
         )
+
+@strawberry.input
+class CreateQuickServiceInput:
+    client_name: str
+    client_ci: str
+    brand: str
+    model: str
+    service_description: str
+    notes: Optional[str] = None
+    estimated_total: float = 0.0
+    photo_session_token: Optional[str] = None
+    # Accesorio / componente opcional (Propia Caseta o Compra Externa)
+    item_source_type: Optional[str] = None  # 'INTERNAL' | 'EXTERNAL' | None
+    product_id: Optional[int] = None
+    supplier_id: Optional[int] = None
+    item_name: Optional[str] = None
+    item_cost: float = 0.0
+    item_price: float = 0.0
+    item_is_paid: bool = False
+    item_payment_method: str = "EFECTIVO"
+
+
+@strawberry.input
+class ConvertQuickServiceInput:
+    ticket_number: str
+    client_phone: str
+    client_phone_reference: Optional[str] = None
+    client_address: Optional[str] = None
+    brand: str
+    model: str
+    color: Optional[str] = None
+    imei: Optional[str] = None
+    passcode: Optional[str] = None
+    physical_condition: List[str] = strawberry.field(default_factory=list)
+    issue_description: str = ""
+    authorized_work: Optional[str] = None
+    estimated_total: float = 0.0
+    deposit_cash: float = 0.0
+    deposit_qr: float = 0.0
+    delivery_promise_date: Optional[str] = None
+    photo_session_token: Optional[str] = None
+
 
 @strawberry.input
 class SupplierInput:
@@ -1229,3 +1275,282 @@ class WorkshopMutation:
                 s3_key=s3_key
             )
         return DevicePhotoType.from_model(photo)
+
+    @strawberry.mutation
+    def create_quick_service_order(self, info: strawberry.Info, input: CreateQuickServiceInput) -> RepairOrderType:
+        """Registra un Servicio Rápido / Limpieza en curso (EN_PROCESO) sin bloquear Recepción."""
+        user = require_auth(info)
+        assert_cash_session_open()
+
+        clean_name = input.client_name.strip()
+        clean_ci = input.client_ci.strip()
+        if not clean_name or not clean_ci:
+            raise ValueError("Debes ingresar el Nombre del Cliente y su Carnet de Identidad (CI).")
+        if not input.brand.strip() or not input.model.strip():
+            raise ValueError("Debes ingresar la Marca y el Modelo del dispositivo.")
+        if input.estimated_total < 0 or input.item_cost < 0 or input.item_price < 0:
+            raise ValueError("Los montos no pueden ser negativos.")
+
+        now = timezone.now()
+
+        with transaction.atomic():
+            # Buscar cliente existente por CI para evitar duplicados, o crear nuevo sin teléfono todavía
+            client = Client.objects.filter(ci__iexact=clean_ci).first()
+            if not client:
+                client = Client.objects.create(
+                    full_name=clean_name,
+                    ci=clean_ci,
+                    phone_primary=""
+                )
+            elif not client.full_name:
+                client.full_name = clean_name
+                client.save(update_fields=['full_name'])
+
+            device = Device.objects.create(
+                brand=input.brand.strip(),
+                model=input.model.strip(),
+                physical_condition=[]
+            )
+
+            session = None
+            ticket_number = None
+            if input.photo_session_token:
+                session = (
+                    PhotoUploadSession.objects.select_for_update()
+                    .filter(token=input.photo_session_token)
+                    .first()
+                )
+                if (
+                    session
+                    and session.reserved_ticket_number
+                    and not RepairOrder.objects.filter(ticket_number=session.reserved_ticket_number).exists()
+                ):
+                    ticket_number = session.reserved_ticket_number
+
+            if not ticket_number:
+                ticket_number = _allocate_next_ticket_number(now)
+
+            issue_txt = input.service_description.strip() or "Servicio Rápido"
+            if input.notes and input.notes.strip():
+                issue_txt = f"{issue_txt} — {input.notes.strip()}"
+
+            order = RepairOrder.objects.create(
+                ticket_number=ticket_number,
+                client=client,
+                device=device,
+                issue_description=issue_txt,
+                authorized_work=input.service_description.strip(),
+                estimated_total=Decimal(str(input.estimated_total)),
+                status=RepairOrder.Status.EN_PROCESO,
+                is_quick_service=True,
+                warranty=RepairOrder.WarrantyPeriod.NO_WARRANTY,
+                received_by=user,
+                repaired_by=user,
+            )
+
+            # Registrar accesorio/componente si se seleccionó Propia Caseta o Otra Caseta
+            if input.item_source_type in ('INTERNAL', 'EXTERNAL'):
+                is_ext = input.item_source_type == 'EXTERNAL'
+                item_cost_dec = Decimal(str(input.item_cost or 0))
+                item_price_dec = Decimal(str(input.item_price or 0))
+                product = Product.objects.select_for_update().filter(id=input.product_id).first() if (not is_ext and input.product_id) else None
+                supplier = Supplier.objects.filter(id=input.supplier_id).first() if (is_ext and input.supplier_id) else None
+
+                if product and product.is_stock_managed:
+                    if product.stock < 1:
+                        raise ValueError(f"Sin stock disponible para '{product.name}'.")
+                    product.stock -= 1
+                    product.save(update_fields=['stock'])
+
+                effective_is_paid = bool(input.item_is_paid) if is_ext else False
+                RepairPartItem.objects.create(
+                    repair_order=order,
+                    source_type=RepairPartItem.SourceType.EXTERNAL if is_ext else RepairPartItem.SourceType.INTERNAL,
+                    product=product,
+                    supplier=supplier,
+                    name=(input.item_name or (product.name if product else input.service_description)).strip(),
+                    cost=item_cost_dec,
+                    price=item_price_dec,
+                    payment_method=input.item_payment_method if input.item_payment_method in ('EFECTIVO', 'QR') else 'EFECTIVO',
+                    is_paid=effective_is_paid,
+                    paid_at=now if effective_is_paid else None,
+                    paid_by=user if effective_is_paid else None,
+                    adds_to_total=False,
+                )
+
+                if is_ext:
+                    order.cost_cash_out = item_cost_dec
+                    order.save(update_fields=['cost_cash_out'])
+
+            if session:
+                session.status = PhotoUploadSession.Status.COMPLETO
+                session.reserved_ticket_number = None
+                session.expires_at = now
+                session.save(update_fields=['status', 'reserved_ticket_number', 'expires_at'])
+
+        order = RepairOrder.objects.select_related(
+            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts', 'device__photos').get(id=order.id)
+        return RepairOrderType.from_model(order)
+
+    @strawberry.mutation
+    def complete_quick_service_order(
+        self,
+        info: strawberry.Info,
+        ticket_number: str,
+        total_price: float,
+        payment_cash: float = 0.0,
+        payment_qr: float = 0.0,
+    ) -> RepairOrderType:
+        """Cobra y finaliza un Servicio Rápido en curso -> ENTREGADO_REPARADO."""
+        user = require_auth(info)
+        assert_cash_session_open()
+
+        if total_price < 0 or payment_cash < 0 or payment_qr < 0:
+            raise ValueError("Los montos de cobro no pueden ser negativos.")
+
+        now = timezone.now()
+        with transaction.atomic():
+            order = RepairOrder.objects.select_for_update().select_related('client', 'device').prefetch_related('parts').get(ticket_number=ticket_number)
+            if order.status in (RepairOrder.Status.ENTREGADO_REPARADO, RepairOrder.Status.ENTREGADO_SIN_REPARAR, RepairOrder.Status.DECLARADO_ABANDONO):
+                raise ValueError("Esta orden ya fue cerrada previamente.")
+
+            total_dec = Decimal(str(total_price))
+            cash_dec = Decimal(str(payment_cash))
+            qr_dec = Decimal(str(payment_qr))
+            if (cash_dec + qr_dec) < total_dec:
+                raise ValueError(f"El monto cobrado (Bs. {cash_dec + qr_dec}) es menor al total (Bs. {total_dec}).")
+
+            change_dec = (cash_dec + qr_dec) - total_dec
+            ext_cost = sum((p.cost for p in order.parts.all() if p.source_type == RepairPartItem.SourceType.EXTERNAL), Decimal("0"))
+            int_cost = sum((p.cost for p in order.parts.all() if p.source_type == RepairPartItem.SourceType.INTERNAL), Decimal("0"))
+
+            order.estimated_total = total_dec
+            order.final_payment_cash = cash_dec
+            order.final_payment_qr = qr_dec
+            order.change_amount = change_dec
+            order.change_method = 'EFECTIVO'
+            order.cost_cash_out = ext_cost
+            order.profit = total_dec - (ext_cost + int_cost)
+            order.status = RepairOrder.Status.ENTREGADO_REPARADO
+            order.ready_at = order.ready_at or now
+            order.delivered_at = now
+            order.delivered_by = user
+            order.repaired_by = order.repaired_by or user
+            order.save()
+
+        order = RepairOrder.objects.select_related(
+            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts', 'device__photos').get(id=order.id)
+        return RepairOrderType.from_model(order)
+
+    @strawberry.mutation
+    def dismiss_quick_service_order(
+        self,
+        info: strawberry.Info,
+        ticket_number: str,
+        reason: Optional[str] = None,
+    ) -> RepairOrderType:
+        """Cierra un Servicio Rápido sin solución ni cobro, devolviendo stock interno si aplica."""
+        user = require_auth(info)
+        now = timezone.now()
+        with transaction.atomic():
+            order = RepairOrder.objects.select_for_update().select_related('client', 'device').prefetch_related('parts__product').get(ticket_number=ticket_number)
+            if order.status in (RepairOrder.Status.ENTREGADO_REPARADO, RepairOrder.Status.ENTREGADO_SIN_REPARAR, RepairOrder.Status.DECLARADO_ABANDONO):
+                raise ValueError("Esta orden ya fue cerrada previamente.")
+
+            # Devolver stock interno y limpiar el ítem interno huérfano si se descontó algún accesorio propio
+            for p in list(order.parts.all()):
+                if p.source_type == RepairPartItem.SourceType.INTERNAL:
+                    if p.product and p.product.is_stock_managed:
+                        p.product.stock += 1
+                        p.product.save(update_fields=['stock'])
+                    p.delete()
+
+            order.estimated_total = Decimal("0")
+            order.profit = Decimal("0")
+            order.status = RepairOrder.Status.ENTREGADO_SIN_REPARAR
+            order.ready_at = order.ready_at or now
+            order.delivered_at = now
+            order.delivered_by = user
+            if reason and reason.strip():
+                order.tech_observations = reason.strip()[:255]
+            order.save()
+
+        order = RepairOrder.objects.select_related(
+            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts', 'device__photos').get(id=order.id)
+        return RepairOrderType.from_model(order)
+
+    @strawberry.mutation
+    def convert_quick_service_to_normal(self, info: strawberry.Info, input: ConvertQuickServiceInput) -> RepairOrderType:
+        """Convierte un Servicio Rápido abierto en una Orden Normal completa (DIAGNOSTICO) manteniendo el mismo #PF."""
+        user = require_auth(info)
+        assert_cash_session_open()
+
+        if not input.client_phone.strip():
+            raise ValueError("Debes ingresar el número de teléfono/WhatsApp del cliente para ingresar el equipo a taller.")
+        if input.estimated_total < 0 or input.deposit_cash < 0 or input.deposit_qr < 0:
+            raise ValueError("Los montos no pueden ser negativos.")
+
+        now = timezone.now()
+        with transaction.atomic():
+            order = RepairOrder.objects.select_for_update().select_related('client', 'device').get(ticket_number=input.ticket_number)
+            if order.status in (RepairOrder.Status.ENTREGADO_REPARADO, RepairOrder.Status.ENTREGADO_SIN_REPARAR, RepairOrder.Status.DECLARADO_ABANDONO):
+                raise ValueError("No se puede convertir una orden ya cerrada.")
+
+            # Actualizar datos completos del cliente
+            client = order.client
+            client.phone_primary = input.client_phone.strip()
+            if input.client_phone_reference is not None and input.client_phone_reference.strip():
+                client.phone_reference = input.client_phone_reference.strip()
+            if input.client_address is not None and input.client_address.strip():
+                client.address = input.client_address.strip()
+            client.save()
+
+            # Actualizar datos completos del dispositivo
+            device = order.device
+            device.brand = input.brand.strip()
+            device.model = input.model.strip()
+            device.color = input.color
+            device.imei = input.imei
+            device.passcode = input.passcode
+            device.physical_condition = input.physical_condition or []
+            device.save()
+
+            # Adjuntar fotos de la sesión si se tomaron
+            if input.photo_session_token:
+                session = PhotoUploadSession.objects.select_for_update().filter(token=input.photo_session_token).first()
+                if session:
+                    session.photos.all().update(device=device)
+                    session.status = PhotoUploadSession.Status.COMPLETO
+                    session.reserved_ticket_number = None
+                    session.expires_at = now
+                    session.save(update_fields=['status', 'reserved_ticket_number', 'expires_at'])
+
+            deposit_cash = Decimal(str(input.deposit_cash or 0))
+            deposit_qr = Decimal(str(input.deposit_qr or 0))
+            promise_date = None
+            if input.delivery_promise_date:
+                try:
+                    promise_date = datetime.strptime(input.delivery_promise_date, "%Y-%m-%d").date()
+                except Exception:
+                    pass
+
+            order.issue_description = input.issue_description.strip() or order.issue_description
+            order.authorized_work = (input.authorized_work or "").strip()
+            order.estimated_total = Decimal(str(input.estimated_total or 0))
+            order.deposit_cash = deposit_cash
+            order.deposit_qr = deposit_qr
+            order.deposit_date = now if (deposit_cash + deposit_qr) > 0 else None
+            order.delivery_promise_date = promise_date
+            order.warranty = RepairOrder.WarrantyPeriod.THREE_WEEKS
+            order.is_quick_service = False
+            order.status = RepairOrder.Status.DIAGNOSTICO
+            order.diagnosed_by = user
+            order.save()
+
+        order = RepairOrder.objects.select_related(
+            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts', 'device__photos').get(id=order.id)
+        return RepairOrderType.from_model(order)

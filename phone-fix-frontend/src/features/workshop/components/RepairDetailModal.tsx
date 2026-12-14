@@ -73,7 +73,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   const [isQuickAccessoryOpen, setIsQuickAccessoryOpen] = useState(false);
   const [isAbandonModalOpen, setIsAbandonModalOpen] = useState(false);
   const [abandonMode, setAbandonMode] = useState<'SALE' | 'PERSONAL'>('SALE');
-  const [abandonPrice, setAbandonPrice] = useState<number | ''>(0);
+  const [abandonPrice, setAbandonPrice] = useState<number | ''>('');
   const [abandonAddToInventory, setAbandonAddToInventory] = useState(false);
   const [inlineToast, setInlineToast] = useState<string | null>(null);
 
@@ -83,7 +83,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   const [techObs, setTechObs] = useState('');
   const [accessoriesNotes, setAccessoriesNotes] = useState('');
   const [deliveryPromiseDate, setDeliveryPromiseDate] = useState('');
-  const [quoteAmount, setQuoteAmount] = useState<number | ''>(0);
+  const [quoteAmount, setQuoteAmount] = useState<number | ''>('');
 
   // Refs para proteger el formulario ante refrescos de repuestos
   const lastTicketRef = useRef<string | null>(null);
@@ -93,15 +93,15 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
 
   // Estados de Liquidación / Entrega y Cambio (método de cobro deseleccionado en primera vista)
   const [paymentChannel, setPaymentChannel] = useState<DeliveryPaymentChannel>(null);
-  const [finalCash, setFinalCash] = useState<number | ''>(0);
-  const [finalQr, setFinalQr] = useState<number | ''>(0);
+  const [finalCash, setFinalCash] = useState<number | ''>('');
+  const [finalQr, setFinalQr] = useState<number | ''>('');
   const [hasChange, setHasChange] = useState(false);
   const [changeMethod, setChangeMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
   const [warrantyChoice, setWarrantyChoice] = useState('3_SEMANAS');
   const [warrantyNotes, setWarrantyNotes] = useState('');
 
   // Estados de Devolución de Seña
-  const [refundCash, setRefundCash] = useState<number | ''>(0);
+  const [refundCash, setRefundCash] = useState<number | ''>('');
   const [refundMethod, setRefundMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
   const [refundReason, setRefundReason] = useState('');
 
