@@ -9,7 +9,20 @@ export const LOGIN_MUTATION = gql`
       token
       userId
       role
+      fullName
       permissions
+    }
+  }
+`;
+
+export const GET_ME = gql`
+  query GetMe {
+    me {
+      id
+      username
+      firstName
+      lastName
+      roleDisplay
     }
   }
 `;
@@ -139,8 +152,8 @@ export const ADJUST_STOCK = gql`
 // TALLER & RECEPCIÓN
 // ==========================================
 export const GET_REPAIR_ORDERS = gql`
-  query GetRepairOrders($status: String, $search: String) {
-    repairOrders(status: $status, search: $search) {
+  query GetRepairOrders($status: String, $search: String, $clientId: Int) {
+    repairOrders(status: $status, search: $search, clientId: $clientId) {
       id
       ticketNumber
       clientId

@@ -453,12 +453,15 @@ class WorkshopQuery:
         self, 
         info: strawberry.Info,
         status: Optional[str] = None, 
-        search: Optional[str] = None
+        search: Optional[str] = None,
+        client_id: Optional[int] = None
     ) -> List[RepairOrderType]:
         require_auth(info)
         qs = RepairOrder.objects.select_related(
             'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
         ).prefetch_related('parts', 'parts__supplier', 'parts__product', 'parts__paid_by', 'device__photos').all()
+        if client_id is not None:
+            qs = qs.filter(client_id=client_id)
         if status:
             qs = qs.filter(status=status)
         if search:

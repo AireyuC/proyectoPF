@@ -7,16 +7,19 @@ import {
   User, 
   RefreshCw,
   Phone,
-  Edit3
+  Edit3,
+  Eye
 } from 'lucide-react';
 import { GET_CLIENTS, CREATE_CLIENT, UPDATE_CLIENT } from '../../../api/graphql';
 import { Modal } from '../../../components/common/Modal';
 import { WhatsAppActionButton } from '../../../components/common/WhatsAppActionButton';
+import { ClientHistoryModal } from '../components/ClientHistoryModal';
 
 export const ClientsPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClientId, setEditingClientId] = useState<number | null>(null);
+  const [historyClient, setHistoryClient] = useState<any | null>(null);
   const [fullName, setFullName] = useState('');
   const [phonePrimary, setPhonePrimary] = useState('');
   const [ci, setCi] = useState('');
@@ -196,6 +199,14 @@ export const ClientsPage: React.FC = () => {
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
+                  onClick={() => setHistoryClient(c)}
+                  className="p-2 rounded-xl bg-cyan-500/10 text-[#00E5FF] hover:bg-cyan-500/20 border border-[#00E5FF]/30 transition-colors cursor-pointer"
+                  title="Ver historial de trabajos realizados"
+                >
+                  <Eye size={15} />
+                </button>
+                <button
+                  type="button"
                   onClick={() => openEditModal(c)}
                   className="p-2 rounded-xl bg-[#131926] text-[#94A3B8] hover:text-[#00E5FF] border border-[#1E293B] hover:border-[#00E5FF]/40 transition-colors cursor-pointer"
                   title="Editar datos y notas del cliente"
@@ -252,6 +263,12 @@ export const ClientsPage: React.FC = () => {
           </div>
         ))}
       </div>
+
+      {/* Modal Flotante: Historial de Trabajos del Cliente */}
+      <ClientHistoryModal
+        client={historyClient}
+        onClose={() => setHistoryClient(null)}
+      />
 
       {/* Modal Crear / Editar Cliente */}
       <Modal

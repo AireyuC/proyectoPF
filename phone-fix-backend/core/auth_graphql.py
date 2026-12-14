@@ -9,6 +9,7 @@ class AuthPayload:
     token: str
     user_id: int
     role: str
+    full_name: str
     permissions: list[str]
 
 @strawberry.type
@@ -31,11 +32,14 @@ class AuthMutation:
         )
         perms = user.get_all_permission_codes() if hasattr(user, 'get_all_permission_codes') else []
 
+        full_name = f"{user.first_name or ''} {user.last_name or ''}".strip() or user.username
+
         now_utc = datetime.datetime.now(datetime.timezone.utc)
         # Generate JWT token
         payload = {
             'user_id': user.id,
             'role': user_role,
+            'full_name': full_name,
             'permissions': perms,
             'exp': now_utc + datetime.timedelta(days=settings.JWT_EXPIRATION_DELTA_DAYS),
             'iat': now_utc
@@ -47,6 +51,7 @@ class AuthMutation:
             token=token,
             user_id=user.id,
             role=user_role,
+            full_name=full_name,
             permissions=perms
         )
 

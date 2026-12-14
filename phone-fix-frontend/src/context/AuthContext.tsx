@@ -3,6 +3,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 export interface UserSession {
   id: number;
   role: string;
+  fullName?: string;
   permissions: string[];
 }
 
@@ -11,7 +12,7 @@ interface AuthContextType {
   token: string | null;
   isAuthenticated: boolean;
   hasPermission: (permCode: string) => boolean;
-  login: (token: string, userId: number, role: string, permissions?: string[]) => void;
+  login: (token: string, userId: number, role: string, permissions?: string[], fullName?: string) => void;
   logout: () => void;
   refreshPermissions: () => void;
 }
@@ -118,12 +119,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.removeItem('user_role');
       localStorage.removeItem('user_id');
       localStorage.removeItem('user_perms');
+      localStorage.removeItem('user_full_name');
     };
 
     const savedToken = localStorage.getItem('jwt_token');
     const savedRole = localStorage.getItem('user_role');
     const savedId = localStorage.getItem('user_id');
     const savedPerms = localStorage.getItem('user_perms');
+    const savedFullName = localStorage.getItem('user_full_name') || undefined;
 
     if (savedToken && savedRole && savedId) {
       if (isTokenExpired(savedToken)) {
@@ -143,8 +146,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.setItem('user_perms', JSON.stringify(resolved));
         }
 
+        const payload = decodeJwtPayload(savedToken);
+        const resolvedName = savedFullName || payload?.full_name || undefined;
+
         setToken(savedToken);
-        setUser({ id: Number(savedId), role: savedRole, permissions: resolved });
+        setUser({ id: Number(savedId), role: savedRole, fullName: resolvedName, permissions: resolved });
       }
     }
     
@@ -157,15 +163,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.removeEventListener('phonefix:auth-expired', handleExpired);
   }, []);
 
-  const login = (newToken: string, userId: number, role: string, permissions: string[] = []) => {
+  const login = (newToken: string, userId: number, role: string, permissions: string[] = [], fullName?: string) => {
     const resolved = resolvePermissions(newToken, role, permissions);
+    const cleanName = (fullName || '').trim() || undefined;
     setToken(newToken);
-    setUser({ id: userId, role, permissions: resolved });
+    setUser({ id: userId, role, fullName: cleanName, permissions: resolved });
 
     localStorage.setItem('jwt_token', newToken);
     localStorage.setItem('user_role', role);
     localStorage.setItem('user_id', userId.toString());
     localStorage.setItem('user_perms', JSON.stringify(resolved));
+    if (cleanName) localStorage.setItem('user_full_name', cleanName);
+    else localStorage.removeItem('user_full_name');
   };
 
   const logout = () => {
@@ -175,6 +184,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem('user_role');
     localStorage.removeItem('user_id');
     localStorage.removeItem('user_perms');
+    localStorage.removeItem('user_full_name');
   };
 
   const refreshPermissions = () => {

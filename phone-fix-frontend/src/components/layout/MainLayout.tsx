@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useQuery } from '@apollo/client/react';
-import { GET_CURRENT_CASH_SESSION } from '../../api/graphql';
+import { GET_CURRENT_CASH_SESSION, GET_ME } from '../../api/graphql';
 import logoPhoneFixIcon from '../../assets/logo_phonefix_icon.png';
 
 const MainLayout: React.FC = () => {
@@ -38,6 +38,11 @@ const MainLayout: React.FC = () => {
     return document.visibilityState === 'visible';
   });
   const lastRefetchAtRef = useRef<number>(Date.now());
+
+  // Datos reales de la cuenta actual (Nombre y Apellido)
+  const { data: meData } = useQuery<any>(GET_ME, {
+    fetchPolicy: 'cache-first',
+  });
 
   // Estado de Caja Diaria: solo sondea cada 60s si la pestaña está visible y activa (0 cuando está minimizada/inactiva)
   const { data: sessionData, refetch: refetchCashSession } = useQuery<any>(GET_CURRENT_CASH_SESSION, {
@@ -187,6 +192,10 @@ const MainLayout: React.FC = () => {
   const allMenuItems = menuGroups.flatMap(g => g.items);
 
   const roleName = user?.role || 'Staff';
+  const meFullName = meData?.me
+    ? `${meData.me.firstName || ''} ${meData.me.lastName || ''}`.trim()
+    : '';
+  const accountDisplayName = meFullName || user?.fullName || meData?.me?.username || roleName;
 
   return (
     <div className="flex h-screen h-dvh bg-[#080B11] font-sans text-white overflow-hidden">
@@ -279,10 +288,10 @@ const MainLayout: React.FC = () => {
               {isCollapsed ? (
                 <div className="flex flex-col items-center gap-2.5">
                   <div
-                    title={`${roleName} • Montero Central`}
+                    title={`${accountDisplayName} • Montero Central`}
                     className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#00E5FF] to-[#3B82F6] flex items-center justify-center text-[#080B11] font-extrabold text-sm shadow-md cursor-default"
                   >
-                    {roleName.charAt(0).toUpperCase()}
+                    {accountDisplayName.charAt(0).toUpperCase()}
                   </div>
                   <button
                     onClick={logout}
@@ -295,11 +304,11 @@ const MainLayout: React.FC = () => {
               ) : (
                 <div className="flex items-center gap-3 p-2 rounded-xl bg-[#131926] border border-[#1E293B]">
                   <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-[#00E5FF] to-[#3B82F6] flex items-center justify-center text-[#080B11] font-extrabold text-sm shadow-md shrink-0">
-                    {roleName.charAt(0).toUpperCase()}
+                    {accountDisplayName.charAt(0).toUpperCase()}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="text-xs font-bold text-white truncate capitalize">
-                      {roleName}
+                    <p className="text-xs font-bold text-white truncate" title={accountDisplayName}>
+                      {accountDisplayName}
                     </p>
                     <div className="flex items-center gap-1.5 mt-0.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
@@ -375,7 +384,21 @@ const MainLayout: React.FC = () => {
                 ))}
               </nav>
 
-              <div className="pt-4 border-t border-[#1E293B]">
+              <div className="pt-4 border-t border-[#1E293B] space-y-3">
+                <div className="flex items-center gap-3 p-2 rounded-xl bg-[#131926] border border-[#1E293B]">
+                  <div className="w-9 h-9 rounded-lg bg-gradient-to-tr from-[#00E5FF] to-[#3B82F6] flex items-center justify-center text-[#080B11] font-extrabold text-sm shadow-md shrink-0">
+                    {accountDisplayName.charAt(0).toUpperCase()}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-white truncate" title={accountDisplayName}>
+                      {accountDisplayName}
+                    </p>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
+                      <p className="text-[10px] text-[#94A3B8] truncate">Montero Central</p>
+                    </div>
+                  </div>
+                </div>
                 <button
                   onClick={logout}
                   className="w-full flex items-center justify-center gap-2 py-2.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 rounded-xl text-sm font-semibold transition-all"
@@ -439,9 +462,9 @@ const MainLayout: React.FC = () => {
               <span>Bolivia (BOB) • Montero</span>
             </div>
 
-            <div className="flex items-center gap-2 px-3 py-1 bg-[#00E5FF]/10 border border-[#00E5FF]/20 rounded-lg text-xs font-semibold text-[#00E5FF]">
-              <span className="w-2 h-2 rounded-full bg-[#00E5FF] shadow-[0_0_6px_#00E5FF]" />
-              <span className="capitalize">{roleName}</span>
+            <div className="flex items-center gap-2 px-3 py-1 bg-[#00E5FF]/10 border border-[#00E5FF]/20 rounded-lg text-xs font-semibold text-[#00E5FF] max-w-[160px] sm:max-w-none">
+              <span className="w-2 h-2 rounded-full bg-[#00E5FF] shadow-[0_0_6px_#00E5FF] shrink-0" />
+              <span className="truncate" title={accountDisplayName}>{accountDisplayName}</span>
             </div>
           </div>
 

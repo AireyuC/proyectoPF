@@ -17,7 +17,13 @@ export const LoginPage: React.FC = () => {
   const [executeLogin, { loading }] = useMutation(LOGIN_MUTATION, {
     onCompleted: (data: any) => {
       if (data.login) {
-        login(data.login.token, data.login.userId, data.login.role, data.login.permissions || []);
+        login(
+          data.login.token,
+          data.login.userId,
+          data.login.role,
+          data.login.permissions || [],
+          data.login.fullName
+        );
         navigate('/');
       } else {
         setLoginError('Credenciales incorrectas o usuario deshabilitado.');
