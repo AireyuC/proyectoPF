@@ -193,13 +193,19 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
               </div>
               <div className="p-3 rounded-xl bg-[#080B11] border border-[#1E293B]">
                 <span className="text-[10px] text-[#64748B] uppercase font-bold block">
-                  {Number(order.depositRefunded || 0) > 0
+                  {Number(order.warrantyRefundAmount || 0) > 0
+                    ? 'Reembolso Garantía'
+                    : Number(order.depositRefunded || 0) > 0
                     ? 'Seña Devuelta'
                     : order.isAbandoned
                     ? 'Precio Activo Abandono'
                     : 'Garantía Vigente'}
                 </span>
-                {Number(order.depositRefunded || 0) > 0 ? (
+                {Number(order.warrantyRefundAmount || 0) > 0 ? (
+                  <span className="font-mono font-bold text-rose-400 mt-0.5 block">
+                    {formatMoney(order.warrantyRefundAmount)} ({order.warrantyRefundMethod === 'QR' ? 'QR' : 'Ef.'})
+                  </span>
+                ) : Number(order.depositRefunded || 0) > 0 ? (
                   <span className="font-mono font-bold text-rose-400 mt-0.5 block">
                     {formatMoney(order.depositRefunded)} ({order.depositRefundMethod === 'QR' ? 'QR' : 'Ef.'})
                   </span>
@@ -482,7 +488,9 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
                   </div>
                 ) : (
                   <div className="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 font-semibold">
-                    ✓ Saldo cubierto al 100% con el adelanto inicial. Puedes entregar directamente.
+                    {order.isWarrantyClaim && Number(order.estimatedTotal || 0) === 0
+                      ? '✓ Garantía cubierta al 100% (Bs. 0.00). Puedes confirmar la entrega directamente sin cobro.'
+                      : '✓ Saldo cubierto al 100% con el adelanto inicial. Puedes entregar directamente.'}
                   </div>
                 )}
 

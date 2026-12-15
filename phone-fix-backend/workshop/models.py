@@ -107,6 +107,34 @@ class RepairOrder(models.Model):
     status = models.CharField(max_length=30, choices=Status.choices, default=Status.RECIBIDO, verbose_name="Estado Operativo")
     is_quick_service = models.BooleanField(default=False, verbose_name="¿Servicio Rápido / Limpieza?")
 
+    # --- Garantías y Reingresos Vinculados ---
+    parent_order = models.ForeignKey(
+        'self',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='warranty_claims',
+        verbose_name="Orden Original (Garantía)"
+    )
+    is_warranty_claim = models.BooleanField(default=False, verbose_name="¿Reingreso por Garantía?")
+    warranty_claim_reason = models.CharField(
+        max_length=40,
+        blank=True,
+        null=True,
+        verbose_name="Causa Técnica de Garantía"
+    )
+    warranty_check_no_crack = models.BooleanField(default=True, verbose_name="Reingreso: Sin fisura / rotura")
+    warranty_check_no_impact = models.BooleanField(default=True, verbose_name="Reingreso: Sin golpes")
+    warranty_check_no_moisture = models.BooleanField(default=True, verbose_name="Reingreso: Sin humedad")
+    warranty_refund_amount = models.DecimalField(max_digits=10, decimal_places=2, default=0, verbose_name="Reembolso por Garantía (Bs.)")
+    warranty_refund_method = models.CharField(
+        max_length=10,
+        choices=[('EFECTIVO', 'Efectivo'), ('QR', 'QR / Banco')],
+        default='EFECTIVO',
+        verbose_name="Canal de Reembolso Garantía"
+    )
+    warranty_discount_applied = models.BooleanField(default=False, verbose_name="¿Aplicó 50% descuento (Garantía de Garantía)?")
+
     # --- Política de Abandono (> 3 Meses / 90 Días) ---
     is_abandoned = models.BooleanField(default=False, verbose_name="¿Declarado en abandono?")
     abandoned_at = models.DateTimeField(blank=True, null=True, verbose_name="Fecha de Declaración de Abandono")

@@ -382,9 +382,21 @@ class SalesQuery:
         )
         deliveries_cash = deliveries_cash_gross - change_cash_out
         
-        # 4. Taller - Devoluciones de seña (Efectivo vs QR)
-        refunds_cash = sum((r.deposit_refunded for r in today_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
-        refunds_qr = sum((r.deposit_refunded for r in today_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'QR'), Decimal('0'))
+        # 4. Taller - Devoluciones de seña y reembolsos por garantía (Efectivo vs QR)
+        refunds_cash = sum(
+            (r.deposit_refunded for r in today_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'EFECTIVO'),
+            Decimal('0')
+        ) + sum(
+            (r.warranty_refund_amount for r in today_deliveries if getattr(r, 'warranty_refund_amount', 0) > 0 and getattr(r, 'warranty_refund_method', 'EFECTIVO') == 'EFECTIVO'),
+            Decimal('0')
+        )
+        refunds_qr = sum(
+            (r.deposit_refunded for r in today_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'QR'),
+            Decimal('0')
+        ) + sum(
+            (r.warranty_refund_amount for r in today_deliveries if getattr(r, 'warranty_refund_amount', 0) > 0 and getattr(r, 'warranty_refund_method', 'EFECTIVO') == 'QR'),
+            Decimal('0')
+        )
 
         # 5. Compras de Repuestos a Casetas / Proveedores Externos PAGADAS en esta sesión (filtradas por paid_at)
         parts_session_qs = RepairPartItem.objects.filter(
@@ -646,6 +658,31 @@ class SalesQuery:
                 notes=f"Devolución vía {'QR / Banco' if is_qr else 'Efectivo'}: {r.tech_observations or 'Devolución de seña'}"
             ))
 
+        # 5b. Reembolsos por Garantía
+        w_refunds_qs = RepairOrder.objects.filter(
+            delivered_at__gte=start_dt,
+            delivered_at__lte=end_dt,
+            warranty_refund_amount__gt=0
+        ).select_related('client', 'device', 'delivered_by')
+
+        for r in w_refunds_qs:
+            c_out = float(r.warranty_refund_amount)
+            is_qr = (getattr(r, 'warranty_refund_method', 'EFECTIVO') == 'QR')
+            entries.append(LedgerEntryType(
+                id=f"REP-WREF-{r.ticket_number}",
+                timestamp=r.delivered_at.isoformat(),
+                entry_type="DEVOLUCION_GARANTIA",
+                concept=f"Reembolso por Garantía - Orden {r.ticket_number} ({r.client.full_name})",
+                reference_code=r.ticket_number,
+                cash_in=0.0,
+                qr_in=0.0,
+                cash_out=0.0 if is_qr else c_out,
+                qr_out=c_out if is_qr else 0.0,
+                net_amount=-c_out,
+                user_or_tech=r.delivered_by.username if getattr(r, 'delivered_by', None) else "Caja / Garantía",
+                notes=f"Reembolso garantía vía {'QR / Banco' if is_qr else 'Efectivo'}: {r.technician_notes or 'Sin solución en garantía'}"
+            ))
+
         # 6. Salidas Operativas Menores Registradas al Cierre de Caja (Efectivo y/o QR)
         manual_sessions_qs = CashSession.objects.filter(
             status=CashSession.Status.CERRADA,
@@ -849,8 +886,20 @@ class SalesMutation:
             Decimal('0')
         )
         deliveries_cash = deliveries_cash_gross - change_cash_out
-        refunds_cash = sum((r.deposit_refunded for r in session_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'EFECTIVO'), Decimal('0'))
-        refunds_qr = sum((r.deposit_refunded for r in session_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'QR'), Decimal('0'))
+        refunds_cash = sum(
+            (r.deposit_refunded for r in session_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'EFECTIVO'),
+            Decimal('0')
+        ) + sum(
+            (r.warranty_refund_amount for r in session_deliveries if getattr(r, 'warranty_refund_amount', 0) > 0 and getattr(r, 'warranty_refund_method', 'EFECTIVO') == 'EFECTIVO'),
+            Decimal('0')
+        )
+        refunds_qr = sum(
+            (r.deposit_refunded for r in session_deliveries if r.deposit_refunded > 0 and getattr(r, 'deposit_refund_method', 'EFECTIVO') == 'QR'),
+            Decimal('0')
+        ) + sum(
+            (r.warranty_refund_amount for r in session_deliveries if getattr(r, 'warranty_refund_amount', 0) > 0 and getattr(r, 'warranty_refund_method', 'EFECTIVO') == 'QR'),
+            Decimal('0')
+        )
 
         # Egresos por compras de repuestos a casetas PAGADAS en la sesión (por fecha real de pago paid_at)
         parts_session_qs = RepairPartItem.objects.filter(

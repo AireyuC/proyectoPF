@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@apollo/client/react';
 import { gql } from '@apollo/client';
 import {
@@ -16,7 +16,8 @@ import {
   Smartphone,
   X,
   Zap,
-  Wrench
+  Wrench,
+  ShieldCheck
 } from 'lucide-react';
 import { WhatsAppActionButton } from '../../../components/common/WhatsAppActionButton';
 import { DevicePhotoInspection } from '../components/DevicePhotoInspection';
@@ -26,6 +27,7 @@ import { WorkAndConditionSection } from '../components/WorkAndConditionSection';
 import { QuoteAndScheduleSection } from '../components/QuoteAndScheduleSection';
 import { QuickServicePanel } from '../components/QuickServicePanel';
 import { ActiveQuickServicesList, type ActiveQuickOrder } from '../components/ActiveQuickServicesList';
+import { WarrantyClaimPanel } from '../components/WarrantyClaimPanel';
 import {
   CREATE_CLIENT,
   CREATE_REPAIR_ORDER,
@@ -178,8 +180,11 @@ export const NewOrderPage: React.FC = () => {
   const [discardPhotoSessionMutation, { loading: cancelingSession }] = useMutation<any>(DISCARD_PHOTO_UPLOAD_SESSION);
   const [generateReceiptMutation, { loading: generatingReceipt }] = useMutation<any>(GENERATE_REPAIR_INVOICE);
 
-  // Modo Servicio Rápido y Conversión a Diagnóstico
+  // Modo Servicio Rápido, Garantía y Conversión a Diagnóstico
+  const [searchParams, setSearchParams] = useSearchParams();
   const [isQuickMode, setIsQuickMode] = useState(false);
+  const [isWarrantyMode, setIsWarrantyMode] = useState(false);
+  const [warrantyFromTicket, setWarrantyFromTicket] = useState<string | null>(null);
   const [convertingQuickOrder, setConvertingQuickOrder] = useState<ActiveQuickOrder | null>(null);
   const [convertClientPhone, setConvertClientPhone] = useState('');
   const [convertClientPhoneRef, setConvertClientPhoneRef] = useState('');
@@ -301,6 +306,39 @@ export const NewOrderPage: React.FC = () => {
     }
   };
 
+  const handleStartWarrantyClaim = async (fromTicket?: string | null) => {
+    setErrorMessage('');
+    setQuickToastMsg('');
+    if (!isCajaOpen) {
+      setErrorMessage('Caja Cerrada: Abre la caja diaria antes de registrar un reingreso por garantía.');
+      return;
+    }
+    try {
+      const res = await createPhotoSessionMutation();
+      const session = res.data?.createPhotoUploadSession;
+      if (session?.token) {
+        setPhotoSessionToken(session.token);
+        setReservedTicketNumber(session.reservedTicketNumber || null);
+        setConvertingQuickOrder(null);
+        setIsQuickMode(false);
+        setWarrantyFromTicket(fromTicket || null);
+        setIsWarrantyMode(true);
+        setIsFormActive(true);
+      }
+    } catch (err: any) {
+      setErrorMessage(err.message || 'No se pudo reservar el ticket para el reingreso por garantía.');
+    }
+  };
+
+  // Si llega con ?warrantyFrom=PF-XXXX desde Historial de Clientes, abrir directo el panel de Garantía
+  useEffect(() => {
+    const fromTk = searchParams.get('warrantyFrom');
+    if (fromTk && isCajaOpen && !isFormActive) {
+      setSearchParams({}, { replace: true });
+      handleStartWarrantyClaim(fromTk);
+    }
+  }, [searchParams, isCajaOpen, isFormActive]);
+
   const handleEscalateQuickToNormal = async (order: ActiveQuickOrder) => {
     setErrorMessage('');
     setQuickToastMsg('');
@@ -379,6 +417,8 @@ export const NewOrderPage: React.FC = () => {
     clearFormFields();
     setCreatedOrder(null);
     setIsQuickMode(false);
+    setIsWarrantyMode(false);
+    setWarrantyFromTicket(null);
     setConvertingQuickOrder(null);
     setIsFormActive(false);
   };
@@ -388,6 +428,8 @@ export const NewOrderPage: React.FC = () => {
     clearFormFields();
     setCreatedOrder(null);
     setIsQuickMode(false);
+    setIsWarrantyMode(false);
+    setWarrantyFromTicket(null);
     setConvertingQuickOrder(null);
     setIsFormActive(false);
   };
@@ -654,29 +696,29 @@ export const NewOrderPage: React.FC = () => {
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Tarjeta 1: Ingreso Normal (flujo actual directo) */}
             <button
               type="button"
               disabled={startingSession || (!isCajaOpen && !adminViewOnlyMode)}
               onClick={handleStartNewReception}
-              className="bg-[#0D121F] border border-[#1E293B] hover:border-[#00E5FF]/60 rounded-2xl p-6 text-left transition group cursor-pointer shadow-xl flex flex-col justify-between gap-4 disabled:opacity-50"
+              className="bg-[#0D121F] border border-[#1E293B] hover:border-[#00E5FF]/60 rounded-2xl p-5 text-left transition group cursor-pointer shadow-xl flex flex-col justify-between gap-3.5 disabled:opacity-50"
             >
               <div className="flex items-start justify-between">
-                <div className="w-12 h-12 rounded-2xl bg-[#00E5FF]/12 border border-[#00E5FF]/35 text-[#00E5FF] flex items-center justify-center">
-                  {startingSession && !isQuickMode ? <RefreshCw size={22} className="animate-spin" /> : <Smartphone size={24} />}
+                <div className="w-11 h-11 rounded-2xl bg-[#00E5FF]/12 border border-[#00E5FF]/35 text-[#00E5FF] flex items-center justify-center">
+                  {startingSession && !isQuickMode && !isWarrantyMode ? <RefreshCw size={20} className="animate-spin" /> : <Smartphone size={22} />}
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/30">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/30">
                   Flujo Normal
                 </span>
               </div>
               <div>
-                <h2 className="text-lg font-extrabold text-white group-hover:text-[#00E5FF] transition flex items-center gap-2">
-                  <Plus size={18} />
-                  <span>Nuevo Ingreso (Taller)</span>
+                <h2 className="text-base font-extrabold text-white group-hover:text-[#00E5FF] transition flex items-center gap-1.5">
+                  <Plus size={16} />
+                  <span>Nuevo Ingreso</span>
                 </h2>
                 <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
-                  Reserva un ticket exclusivo y abre el formulario completo: 6 fotos, PIN/Patrón, estado físico, cotización y adelanto.
+                  Formulario completo: 6 fotos, PIN/Patrón, estado físico, cotización y adelanto.
                 </p>
               </div>
             </button>
@@ -686,22 +728,47 @@ export const NewOrderPage: React.FC = () => {
               type="button"
               disabled={startingSession || !isCajaOpen}
               onClick={handleStartQuickService}
-              className="bg-[#0D121F] border border-[#1E293B] hover:border-amber-400/60 rounded-2xl p-6 text-left transition group cursor-pointer shadow-xl flex flex-col justify-between gap-4 disabled:opacity-50"
+              className="bg-[#0D121F] border border-[#1E293B] hover:border-amber-400/60 rounded-2xl p-5 text-left transition group cursor-pointer shadow-xl flex flex-col justify-between gap-3.5 disabled:opacity-50"
             >
               <div className="flex items-start justify-between">
-                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-400 flex items-center justify-center">
-                  {startingSession && isQuickMode ? <RefreshCw size={22} className="animate-spin" /> : <Zap size={24} />}
+                <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-400/35 text-amber-400 flex items-center justify-center">
+                  {startingSession && isQuickMode ? <RefreshCw size={20} className="animate-spin" /> : <Zap size={22} />}
                 </div>
-                <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                  Sin bloquear mostrador
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                  En Curso
                 </span>
               </div>
               <div>
-                <h2 className="text-lg font-extrabold text-white group-hover:text-amber-300 transition flex items-center gap-2">
-                  <span>⚡ Servicio Rápido / Limpieza</span>
+                <h2 className="text-base font-extrabold text-white group-hover:text-amber-300 transition">
+                  ⚡ Servicio Rápido
                 </h2>
                 <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
-                  Limpiezas, registro de chip o accesorios (propia u otra caseta). Registra en curso y libera Recepción al instante.
+                  Limpiezas, registro de chip o accesorios sin bloquear Recepción.
+                </p>
+              </div>
+            </button>
+
+            {/* Tarjeta 3: Garantía / Reingreso */}
+            <button
+              type="button"
+              disabled={startingSession || !isCajaOpen}
+              onClick={() => handleStartWarrantyClaim(null)}
+              className="bg-[#0D121F] border border-[#1E293B] hover:border-purple-400/60 rounded-2xl p-5 text-left transition group cursor-pointer shadow-xl flex flex-col justify-between gap-3.5 disabled:opacity-50"
+            >
+              <div className="flex items-start justify-between">
+                <div className="w-11 h-11 rounded-2xl bg-purple-500/15 border border-purple-400/35 text-purple-300 flex items-center justify-center">
+                  {startingSession && isWarrantyMode ? <RefreshCw size={20} className="animate-spin" /> : <ShieldCheck size={22} />}
+                </div>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30">
+                  Reingreso
+                </span>
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold text-white group-hover:text-purple-300 transition">
+                  🛡️ Garantía / Reingreso
+                </h2>
+                <p className="text-xs text-[#94A3B8] mt-1 leading-relaxed">
+                  Busca el trabajo anterior, verifica vigencia y crea un reingreso vinculado.
                 </p>
               </div>
             </button>
@@ -713,6 +780,23 @@ export const NewOrderPage: React.FC = () => {
             onNotify={(msg) => setQuickToastMsg(msg)}
           />
         </div>
+      ) : isWarrantyMode ? (
+        <WarrantyClaimPanel
+          reservedTicketNumber={reservedTicketNumber}
+          photoSessionToken={photoSessionToken}
+          onSessionTokenChange={setPhotoSessionToken}
+          initialParentTicket={warrantyFromTicket}
+          onCancel={handleCancelReception}
+          onCreated={(tk, parentTk) => {
+            sessionStorage.removeItem('phonefix_active_reception_session');
+            setPhotoSessionToken(null);
+            setReservedTicketNumber(null);
+            setIsWarrantyMode(false);
+            setWarrantyFromTicket(null);
+            setIsFormActive(false);
+            setQuickToastMsg(`🛡️ Reingreso por Garantía #${tk} (vinculado a #${parentTk}) enviado a Diagnóstico en Órdenes.`);
+          }}
+        />
       ) : isQuickMode ? (
         <QuickServicePanel
           reservedTicketNumber={reservedTicketNumber}

@@ -10,6 +10,7 @@ import { AddLineItemModal } from './AddLineItemModal';
 import { QuickAccessoryModal } from './QuickAccessoryModal';
 import { OrderReferenceSidebar } from './OrderReferenceSidebar';
 import { DiagnosticStagePanel } from './DiagnosticStagePanel';
+import { WarrantyDiagnosisPanel } from './WarrantyDiagnosisPanel';
 import { PartsStagePanel } from './PartsStagePanel';
 import { DeliveryStagePanel, type DeliveryPaymentChannel } from './DeliveryStagePanel';
 import {
@@ -515,6 +516,16 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
             <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${getStatusBadgeStyle(order.status)}`}>
               {order.statusDisplay}
             </span>
+            {order.isWarrantyClaim && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/40 whitespace-nowrap">
+                🛡️ Garantía{order.parentTicketNumber ? ` de #${order.parentTicketNumber}` : ''}
+              </span>
+            )}
+            {order.warrantyDiscountApplied && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/40 whitespace-nowrap">
+                🎁 -50% Desc.
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -583,7 +594,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                     : 'border-transparent text-[#94A3B8] hover:text-white'
                 }`}
               >
-                1. Diagnóstico y Cotización
+                {order.isWarrantyClaim ? '1. Diagnóstico y Garantía' : '1. Diagnóstico y Cotización'}
               </button>
               <button
                 type="button"
@@ -614,26 +625,43 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
 
             {/* Contenido del Tab Activo */}
             {activeTab === 'GENERAL' && (
-              <DiagnosticStagePanel
-                order={order}
-                isOrderClosed={isOrderClosed}
-                techNotes={techNotes}
-                setTechNotes={setTechNotes}
-                authorizedWork={authorizedWork}
-                setAuthorizedWork={setAuthorizedWork}
-                techObs={techObs}
-                setTechObs={setTechObs}
-                quoteAmount={quoteAmount}
-                setQuoteAmount={setQuoteAmount}
-                deliveryPromiseDate={deliveryPromiseDate}
-                setDeliveryPromiseDate={setDeliveryPromiseDate}
-                updatingQuote={updatingQuote}
-                onSaveProgress={handleSaveProgress}
-                onSendToWaitingAuth={handleSendToWaitingAuth}
-                onQuickStartRepair={handleQuickStartRepair}
-                onRejectQuote={handleRejectQuote}
-                onGoToParts={() => setActiveTab('REPUESTOS')}
-              />
+              order.isWarrantyClaim && !isOrderClosed ? (
+                <WarrantyDiagnosisPanel
+                  order={order}
+                  isCajaOpen={isCajaOpen}
+                  onResolved={(newStatus, message, nextTab) => {
+                    onRefresh?.();
+                    onStatusChanged?.(newStatus, message);
+                    if (nextTab) {
+                      setActiveTab(nextTab);
+                    } else {
+                      flashToast(message);
+                    }
+                  }}
+                  onGoToParts={() => setActiveTab('REPUESTOS')}
+                />
+              ) : (
+                <DiagnosticStagePanel
+                  order={order}
+                  isOrderClosed={isOrderClosed}
+                  techNotes={techNotes}
+                  setTechNotes={setTechNotes}
+                  authorizedWork={authorizedWork}
+                  setAuthorizedWork={setAuthorizedWork}
+                  techObs={techObs}
+                  setTechObs={setTechObs}
+                  quoteAmount={quoteAmount}
+                  setQuoteAmount={setQuoteAmount}
+                  deliveryPromiseDate={deliveryPromiseDate}
+                  setDeliveryPromiseDate={setDeliveryPromiseDate}
+                  updatingQuote={updatingQuote}
+                  onSaveProgress={handleSaveProgress}
+                  onSendToWaitingAuth={handleSendToWaitingAuth}
+                  onQuickStartRepair={handleQuickStartRepair}
+                  onRejectQuote={handleRejectQuote}
+                  onGoToParts={() => setActiveTab('REPUESTOS')}
+                />
+              )
             )}
 
             {activeTab === 'REPUESTOS' && (
@@ -712,6 +740,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         budgetCap={agreedBudget}
         currentCost={totalPartsCost}
         defaultAddToTotal={isRetiroPhase}
+        isWarrantyOrder={Boolean(order.isWarrantyClaim)}
         onSuccess={onRefresh}
       />
 

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@apollo/client/react';
 import {
   X,
@@ -47,6 +48,7 @@ const getStatusStyle = (status: string) => {
 };
 
 export const ClientHistoryModal: React.FC<ClientHistoryModalProps> = ({ client, onClose }) => {
+  const navigate = useNavigate();
   const [selectedOrder, setSelectedOrder] = useState<any | null>(null);
 
   const { data, loading, refetch } = useQuery<any>(GET_REPAIR_ORDERS, {
@@ -208,6 +210,19 @@ export const ClientHistoryModal: React.FC<ClientHistoryModalProps> = ({ client, 
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
+                      {order.status === 'ENTREGADO_REPARADO' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            navigate(`/?warrantyFrom=${encodeURIComponent(order.ticketNumber)}`);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-purple-500/15 hover:bg-purple-500/25 border border-purple-400/40 text-purple-300 font-bold text-[11px] flex items-center gap-1 transition cursor-pointer"
+                          title="Abrir reingreso por garantía para este trabajo"
+                        >
+                          <ShieldCheck size={12} /> Garantía
+                        </button>
+                      )}
                       {order.invoicePdfUrl && (
                         <a
                           href={normalizeMediaUrl(order.invoicePdfUrl)}

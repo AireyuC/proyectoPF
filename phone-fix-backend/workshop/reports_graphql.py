@@ -261,7 +261,7 @@ class ReportsQuery:
                 if norm_channel in ("ALL", "QR"):
                     rev_by_bucket[_bucket_key(o.delivered_at)] += net_q
 
-                # Devoluciones de seña se contabilizan en egresos (igual que accounting_ledger)
+                # Devoluciones de seña y reembolsos por garantía se contabilizan en egresos (igual que accounting_ledger)
                 if ref > 0:
                     if getattr(o, 'deposit_refund_method', 'EFECTIVO') == 'QR':
                         expenses_qr += ref
@@ -271,6 +271,17 @@ class ReportsQuery:
                         expenses_cash += ref
                         if norm_channel in ("ALL", "EFECTIVO"):
                             exp_by_bucket[_bucket_key(o.delivered_at)] += ref
+
+                w_ref = getattr(o, 'warranty_refund_amount', Decimal("0")) or Decimal("0")
+                if w_ref > 0:
+                    if getattr(o, 'warranty_refund_method', 'EFECTIVO') == 'QR':
+                        expenses_qr += w_ref
+                        if norm_channel in ("ALL", "QR"):
+                            exp_by_bucket[_bucket_key(o.delivered_at)] += w_ref
+                    else:
+                        expenses_cash += w_ref
+                        if norm_channel in ("ALL", "EFECTIVO"):
+                            exp_by_bucket[_bucket_key(o.delivered_at)] += w_ref
 
         # 2. Ventas de mostrador (POS) — solo cuando no está activo el filtro "Solo Apple"
         if not apple_only:

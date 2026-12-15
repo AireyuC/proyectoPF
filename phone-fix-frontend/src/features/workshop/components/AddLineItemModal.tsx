@@ -11,6 +11,7 @@ interface AddLineItemModalProps {
   budgetCap?: number;
   currentCost?: number;
   defaultAddToTotal?: boolean;
+  isWarrantyOrder?: boolean;
   onSuccess?: () => void;
 }
 
@@ -21,6 +22,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
   budgetCap = 0,
   currentCost = 0,
   defaultAddToTotal = false,
+  isWarrantyOrder = false,
   onSuccess
 }) => {
   const [sourceType, setSourceType] = useState<'INTERNAL' | 'EXTERNAL'>('INTERNAL');
@@ -42,6 +44,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'EFECTIVO' | 'QR'>('EFECTIVO');
   // Por defecto: en compras externas (caseta) queda Pendiente de Pago / Crédito (false) para liquidar al final del día
   const [isPaid, setIsPaid] = useState(false);
+  const [isFreeWarrantySwap, setIsFreeWarrantySwap] = useState(false);
   const [addsToTotal, setAddsToTotal] = useState(Boolean(defaultAddToTotal));
   const [errorMsg, setErrorMsg] = useState('');
   const [isSupplierModalOpen, setIsSupplierModalOpen] = useState(false);
@@ -72,6 +75,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
     setPrice('');
     setPaymentMethod('EFECTIVO');
     setIsPaid(false);
+    setIsFreeWarrantySwap(false);
     setAddsToTotal(Boolean(defaultAddToTotal));
     setErrorMsg('');
   };
@@ -188,7 +192,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
       return;
     }
 
-    if (sourceType === 'EXTERNAL' && Number(cost || 0) <= 0) {
+    if (sourceType === 'EXTERNAL' && !isFreeWarrantySwap && Number(cost || 0) <= 0) {
       setErrorMsg('Para una compra externa / caseta debes ingresar el "Costo Compra / Caseta (Bs.)" mayor a 0 para que se refleje y calcule en Deudas & Casetas.');
       return;
     }
@@ -200,12 +204,12 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
           sourceType,
           productId: sourceType === 'INTERNAL' ? selectedProductId : null,
           name: name.trim(),
-          cost: Number(cost || 0),
-          price: Number(price || 0),
+          cost: isFreeWarrantySwap ? 0 : Number(cost || 0),
+          price: isFreeWarrantySwap ? 0 : Number(price || 0),
           supplierId: sourceType === 'EXTERNAL' ? supplierId : null,
           paymentMethod: paymentMethod,
-          isPaid: sourceType === 'EXTERNAL' ? isPaid : false,
-          addsToTotal
+          isPaid: sourceType === 'EXTERNAL' ? (isFreeWarrantySwap ? true : isPaid) : false,
+          addsToTotal: isFreeWarrantySwap ? false : addsToTotal
         }
       }
     });
@@ -544,21 +548,51 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
             </div>
           )}
 
+          {/* Opción exclusiva de Garantía: Reposición sin costo (Bs. 0) por caseta */}
+          {isWarrantyOrder && sourceType === 'EXTERNAL' && (
+            <label className="flex items-start gap-2.5 p-3 rounded-xl bg-purple-500/10 border border-purple-500/35 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={isFreeWarrantySwap}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setIsFreeWarrantySwap(checked);
+                  if (checked) {
+                    setCost(0);
+                    setPrice(0);
+                    setIsPaid(true);
+                    setAddsToTotal(false);
+                  } else {
+                    setCost('');
+                    setPrice('');
+                    setIsPaid(false);
+                  }
+                }}
+                className="accent-purple-400 mt-0.5"
+              />
+              <span className="text-[11px] text-purple-200 leading-snug">
+                <strong className="text-white">🔄 Reposición por garantía sin costo (Bs. 0):</strong>{' '}
+                La caseta cambia la pieza defectuosa sin cobrar nada (no genera deuda ni salida de caja).
+              </span>
+            </label>
+          )}
+
           {/* Costo vs Precio */}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label className="text-[#94A3B8] font-semibold">
-                Costo Compra / Caseta (Bs.) {sourceType === 'EXTERNAL' && <span className="text-amber-400">*</span>}
+                Costo Compra / Caseta (Bs.) {sourceType === 'EXTERNAL' && !isFreeWarrantySwap && <span className="text-amber-400">*</span>}
               </label>
               <input
                 type="number"
                 min="0"
                 step="0.5"
-                required={sourceType === 'EXTERNAL'}
+                required={sourceType === 'EXTERNAL' && !isFreeWarrantySwap}
+                disabled={isFreeWarrantySwap}
                 value={cost}
                 onFocus={e => e.target.select()}
                 onChange={e => setCost(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                className={`w-full px-3 py-2 bg-[#131926] border rounded-xl text-white outline-none ${
+                className={`w-full px-3 py-2 bg-[#131926] border rounded-xl text-white outline-none disabled:opacity-50 ${
                   sourceType === 'EXTERNAL'
                     ? 'border-amber-500/50 focus:border-amber-400 font-bold'
                     : 'border-[#1E293B] focus:border-[#00E5FF]'
@@ -567,7 +601,11 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
               />
               {sourceType === 'EXTERNAL' && (
                 <p className="text-[10px] text-amber-300/80">
-                  {isPaid ? 'Se descontará de caja hoy' : 'Se sumará automáticamente a Deudas & Casetas'}
+                  {isFreeWarrantySwap
+                    ? 'Reposición sin costo (Bs. 0) por garantía'
+                    : isPaid
+                    ? 'Se descontará de caja hoy'
+                    : 'Se sumará automáticamente a Deudas & Casetas'}
                 </p>
               )}
             </div>
@@ -577,17 +615,18 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
                 type="number"
                 min="0"
                 step="0.5"
+                disabled={isFreeWarrantySwap}
                 value={price}
                 onFocus={e => e.target.select()}
                 onChange={e => setPrice(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-[#00E5FF] font-bold outline-none focus:border-[#00E5FF]"
+                className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-[#00E5FF] font-bold outline-none focus:border-[#00E5FF] disabled:opacity-50"
                 placeholder="0.00"
               />
             </div>
           </div>
 
-          {/* Switch de Estado de Pago: SOLO para Compras Externas / Caseta (nunca para Stock Propio) */}
-          {sourceType === 'EXTERNAL' ? (
+          {/* Switch de Estado de Pago: SOLO para Compras Externas / Caseta con costo > 0 */}
+          {sourceType === 'EXTERNAL' && !isFreeWarrantySwap ? (
             <div className={`p-3 rounded-xl border space-y-2.5 transition-all ${
               isPaid
                 ? 'bg-emerald-500/10 border-emerald-500/35'
@@ -660,6 +699,10 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+          ) : sourceType === 'EXTERNAL' && isFreeWarrantySwap ? (
+            <div className="px-3 py-2 rounded-xl bg-purple-500/10 border border-purple-500/30 text-[11px] text-purple-200">
+              ✓ <strong>Reposición por garantía (Bs. 0):</strong> queda registrada en el historial de la caseta sin generar deuda ni descontar caja.
             </div>
           ) : (
             <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-300">

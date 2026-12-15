@@ -256,6 +256,22 @@ class RepairOrderType:
     status: str
     status_display: str
     is_quick_service: bool
+    is_warranty_claim: bool
+    is_warranty_of_warranty: bool
+    parent_ticket_number: Optional[str]
+    parent_diagnosis: Optional[str]
+    parent_work: Optional[str]
+    parent_parts_summary: Optional[str]
+    parent_warranty_expires_at: Optional[str]
+    parent_total_collected: float
+    warranty_claim_reason: Optional[str]
+    warranty_check_no_crack: bool
+    warranty_check_no_impact: bool
+    warranty_check_no_moisture: bool
+    warranty_refund_amount: float
+    warranty_refund_method: str
+    warranty_discount_applied: bool
+    warranty_claims_count: int
     warranty: str
     warranty_display: str
     warranty_custom_notes: Optional[str]
@@ -303,6 +319,22 @@ class RepairOrderType:
         now = timezone.now()
         days = (now - o.created_at).days if o.created_at else 0
         is_abandonment_eligible = bool(days >= 90 and not o.delivered_at and not o.is_abandoned)
+        parent = getattr(o, 'parent_order', None)
+        parent_parts_txt = None
+        if parent:
+            p_items = [
+                f"{p.name} ({p.supplier.name if p.supplier else 'Stock Propio'} · Bs. {float(p.cost):.0f})"
+                for p in parent.parts.all()
+            ]
+            parent_parts_txt = ", ".join(p_items) if p_items else None
+        claims_count = o.warranty_claims.count() if o.pk else 0
+        is_w_of_w = bool(
+            parent and (
+                getattr(parent, 'is_warranty_claim', False)
+                or getattr(parent, 'parent_order_id', None) is not None
+                or parent.warranty_claims.exclude(pk=o.pk).exists()
+            )
+        )
         return cls(
             id=o.id,
             ticket_number=o.ticket_number,
@@ -320,6 +352,22 @@ class RepairOrderType:
             status=o.status,
             status_display=o.get_status_display(),
             is_quick_service=bool(getattr(o, 'is_quick_service', False)),
+            is_warranty_claim=bool(getattr(o, 'is_warranty_claim', False)),
+            is_warranty_of_warranty=is_w_of_w,
+            parent_ticket_number=parent.ticket_number if parent else None,
+            parent_diagnosis=parent.technician_notes if parent else None,
+            parent_work=(parent.authorized_work or parent.issue_description) if parent else None,
+            parent_parts_summary=parent_parts_txt,
+            parent_warranty_expires_at=parent.warranty_expires_at.isoformat() if (parent and parent.warranty_expires_at) else None,
+            parent_total_collected=float(parent.total_collected) if parent else 0.0,
+            warranty_claim_reason=getattr(o, 'warranty_claim_reason', None),
+            warranty_check_no_crack=bool(getattr(o, 'warranty_check_no_crack', True)),
+            warranty_check_no_impact=bool(getattr(o, 'warranty_check_no_impact', True)),
+            warranty_check_no_moisture=bool(getattr(o, 'warranty_check_no_moisture', True)),
+            warranty_refund_amount=float(getattr(o, 'warranty_refund_amount', 0) or 0),
+            warranty_refund_method=getattr(o, 'warranty_refund_method', 'EFECTIVO') or 'EFECTIVO',
+            warranty_discount_applied=bool(getattr(o, 'warranty_discount_applied', False)),
+            warranty_claims_count=claims_count,
             warranty=o.warranty,
             warranty_display=o.get_warranty_display(),
             warranty_custom_notes=o.warranty_custom_notes,
@@ -404,6 +452,32 @@ class ConvertQuickServiceInput:
 
 
 @strawberry.input
+class CreateWarrantyClaimInput:
+    parent_ticket_number: str
+    issue_description: str
+    check_no_crack: bool = True
+    check_no_impact: bool = True
+    check_no_moisture: bool = True
+    passcode: Optional[str] = None
+    photo_session_token: Optional[str] = None
+
+
+@strawberry.input
+class ResolveWarrantyClaimInput:
+    ticket_number: str
+    resolution: str  # 'COVERED' | 'NEW_WORK' | 'REFUND' | 'RETURN'
+    warranty_claim_reason: Optional[str] = None
+    technician_notes: Optional[str] = None
+    authorized_work: Optional[str] = None
+    new_estimated_total: float = 0.0
+    delivery_promise_date: Optional[str] = None
+    apply_fifty_percent_discount: bool = False
+    refund_amount: float = 0.0
+    refund_method: str = "EFECTIVO"
+    void_parent_warranty: bool = False
+
+
+@strawberry.input
 class SupplierInput:
     name: str
     is_internal: bool = False
@@ -458,8 +532,8 @@ class WorkshopQuery:
     ) -> List[RepairOrderType]:
         require_auth(info)
         qs = RepairOrder.objects.select_related(
-            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
-        ).prefetch_related('parts', 'parts__supplier', 'parts__product', 'parts__paid_by', 'device__photos').all()
+            'client', 'device', 'supplier', 'parent_order', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts', 'parts__supplier', 'parts__product', 'parts__paid_by', 'parent_order__parts', 'parent_order__parts__supplier', 'device__photos').all()
         if client_id is not None:
             qs = qs.filter(client_id=client_id)
         if status:
@@ -863,7 +937,7 @@ class WorkshopMutation:
 
         with transaction.atomic():
             parts = list(
-                RepairPartItem.objects.select_for_update()
+                RepairPartItem.objects.select_for_update(of=('self',))
                 .select_related('repair_order', 'repair_order__client', 'repair_order__device', 'supplier', 'paid_by')
                 .filter(id__in=part_ids, source_type=RepairPartItem.SourceType.EXTERNAL, is_paid=False)
             )
@@ -1392,7 +1466,7 @@ class WorkshopMutation:
                 session.save(update_fields=['status', 'reserved_ticket_number', 'expires_at'])
 
         order = RepairOrder.objects.select_related(
-            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+            'client', 'device', 'supplier', 'parent_order', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
         ).prefetch_related('parts', 'device__photos').get(id=order.id)
         return RepairOrderType.from_model(order)
 
@@ -1443,7 +1517,7 @@ class WorkshopMutation:
             order.save()
 
         order = RepairOrder.objects.select_related(
-            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+            'client', 'device', 'supplier', 'parent_order', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
         ).prefetch_related('parts', 'device__photos').get(id=order.id)
         return RepairOrderType.from_model(order)
 
@@ -1481,7 +1555,7 @@ class WorkshopMutation:
             order.save()
 
         order = RepairOrder.objects.select_related(
-            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+            'client', 'device', 'supplier', 'parent_order', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
         ).prefetch_related('parts', 'device__photos').get(id=order.id)
         return RepairOrderType.from_model(order)
 
@@ -1554,6 +1628,207 @@ class WorkshopMutation:
             order.save()
 
         order = RepairOrder.objects.select_related(
-            'client', 'device', 'supplier', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+            'client', 'device', 'supplier', 'parent_order', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
         ).prefetch_related('parts', 'device__photos').get(id=order.id)
+        return RepairOrderType.from_model(order)
+
+    @strawberry.mutation
+    def create_warranty_claim_order(self, info: strawberry.Info, input: CreateWarrantyClaimInput) -> RepairOrderType:
+        """Crea una orden de reingreso por garantía vinculada a la orden original (clonando Device para no pisar fotos previas)."""
+        user = require_auth(info)
+        assert_cash_session_open()
+
+        parent = RepairOrder.objects.select_related('client', 'device').filter(
+            ticket_number=input.parent_ticket_number.strip()
+        ).first()
+        if not parent:
+            raise ValueError(f"No se encontró la orden original '{input.parent_ticket_number}'.")
+
+        active_claim = RepairOrder.objects.filter(parent_order=parent).exclude(
+            status__in=[
+                RepairOrder.Status.ENTREGADO_REPARADO,
+                RepairOrder.Status.ENTREGADO_SIN_REPARAR,
+                RepairOrder.Status.DECLARADO_ABANDONO,
+            ]
+        ).first()
+        if active_claim:
+            raise ValueError(
+                f"Ya existe un reingreso por garantía activo (#{active_claim.ticket_number}) para la orden #{parent.ticket_number}."
+            )
+
+        clean_issue = (input.issue_description or "").strip()
+        if not clean_issue:
+            raise ValueError("Debes describir el problema reportado por el cliente para el reingreso por garantía.")
+
+        now = timezone.now()
+        with transaction.atomic():
+            orig_dev = parent.device
+            phys_flags = []
+            if not input.check_no_crack:
+                phys_flags.append("Presenta fisura / rotura al reingresar")
+            if not input.check_no_impact:
+                phys_flags.append("Presenta golpes al reingresar")
+            if not input.check_no_moisture:
+                phys_flags.append("Presenta señales de humedad al reingresar")
+
+            new_device = Device.objects.create(
+                brand=orig_dev.brand,
+                model=orig_dev.model,
+                color=orig_dev.color,
+                imei=orig_dev.imei,
+                imei_printed=orig_dev.imei_printed,
+                passcode=(input.passcode.strip() if input.passcode and input.passcode.strip() else orig_dev.passcode),
+                physical_condition=phys_flags,
+            )
+
+            session = None
+            ticket_number = None
+            if input.photo_session_token:
+                session = (
+                    PhotoUploadSession.objects.select_for_update()
+                    .filter(token=input.photo_session_token)
+                    .first()
+                )
+                if (
+                    session
+                    and session.reserved_ticket_number
+                    and not RepairOrder.objects.filter(ticket_number=session.reserved_ticket_number).exists()
+                ):
+                    ticket_number = session.reserved_ticket_number
+
+            if not ticket_number:
+                ticket_number = _allocate_next_ticket_number(now)
+
+            order = RepairOrder.objects.create(
+                ticket_number=ticket_number,
+                client=parent.client,
+                device=new_device,
+                parent_order=parent,
+                is_warranty_claim=True,
+                warranty_check_no_crack=bool(input.check_no_crack),
+                warranty_check_no_impact=bool(input.check_no_impact),
+                warranty_check_no_moisture=bool(input.check_no_moisture),
+                issue_description=clean_issue,
+                authorized_work="",
+                estimated_total=Decimal("0"),
+                status=RepairOrder.Status.DIAGNOSTICO,
+                warranty=parent.warranty,
+                warranty_expires_at=parent.warranty_expires_at,
+                received_by=user,
+                diagnosed_by=user,
+            )
+
+            if session:
+                session.photos.all().update(device=new_device)
+                session.status = PhotoUploadSession.Status.COMPLETO
+                session.reserved_ticket_number = None
+                session.expires_at = now
+                session.save(update_fields=['status', 'reserved_ticket_number', 'expires_at'])
+
+        order = RepairOrder.objects.select_related(
+            'client', 'device', 'supplier', 'parent_order', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts', 'parent_order__parts', 'parent_order__parts__supplier', 'device__photos').get(id=order.id)
+        return RepairOrderType.from_model(order)
+
+    @strawberry.mutation
+    def resolve_warranty_claim(self, info: strawberry.Info, input: ResolveWarrantyClaimInput) -> RepairOrderType:
+        """Resuelve un reingreso por garantía: COVERED (Bs.0), NEW_WORK (con opción 50% desc.), REFUND o RETURN."""
+        user = require_auth(info)
+        res_mode = (input.resolution or "").strip().upper()
+        if res_mode not in ("COVERED", "NEW_WORK", "REFUND", "RETURN"):
+            raise ValueError("Resolución de garantía no válida. Usa COVERED, NEW_WORK, REFUND o RETURN.")
+
+        if res_mode == "REFUND":
+            assert_cash_session_open()
+
+        now = timezone.now()
+        with transaction.atomic():
+            order = RepairOrder.objects.select_for_update(of=('self',)).select_related('client', 'device', 'parent_order').get(
+                ticket_number=input.ticket_number
+            )
+            if order.status in (
+                RepairOrder.Status.ENTREGADO_REPARADO,
+                RepairOrder.Status.ENTREGADO_SIN_REPARAR,
+                RepairOrder.Status.DECLARADO_ABANDONO,
+            ):
+                raise PermissionError("Esta orden ya fue cerrada previamente.")
+
+            if input.warranty_claim_reason:
+                order.warranty_claim_reason = input.warranty_claim_reason.strip()
+            if input.technician_notes is not None:
+                order.technician_notes = input.technician_notes.strip()
+            if input.authorized_work is not None:
+                order.authorized_work = input.authorized_work.strip()
+            order.diagnosed_by = user
+
+            parent = order.parent_order
+
+            if res_mode == "COVERED":
+                order.estimated_total = Decimal("0")
+                order.status = RepairOrder.Status.EN_PROCESO
+                order.repaired_by = user
+                order.save()
+
+            elif res_mode == "NEW_WORK":
+                new_total = Decimal(str(input.new_estimated_total or 0))
+                if new_total <= 0:
+                    raise ValueError("Para Nuevo Trabajo (fuera de garantía) debes ingresar un presupuesto mayor a Bs. 0.")
+                order.estimated_total = new_total
+                order.is_warranty_claim = False
+                order.warranty_discount_applied = bool(input.apply_fifty_percent_discount)
+                if input.apply_fifty_percent_discount:
+                    note_tag = " [50% descuento aplicado por garantía previa]"
+                    if note_tag not in (order.authorized_work or ""):
+                        order.authorized_work = ((order.authorized_work or "") + note_tag).strip()
+                if input.delivery_promise_date and input.delivery_promise_date.strip():
+                    try:
+                        order.delivery_promise_date = datetime.strptime(input.delivery_promise_date.strip(), "%Y-%m-%d").date()
+                    except Exception:
+                        pass
+                order.status = RepairOrder.Status.ESPERA_CLIENTE
+                order.save()
+
+            elif res_mode == "REFUND":
+                ref_dec = Decimal(str(input.refund_amount or 0))
+                if ref_dec <= 0:
+                    raise ValueError("Debes ingresar un monto de reembolso mayor a Bs. 0.")
+                if parent and ref_dec > parent.total_collected:
+                    raise ValueError(
+                        f"El reembolso (Bs. {ref_dec:.2f}) no puede superar el monto cobrado en la orden original (Bs. {parent.total_collected:.2f})."
+                    )
+                norm_method = "QR" if (input.refund_method or "").upper() == "QR" else "EFECTIVO"
+                order.warranty_refund_amount = ref_dec
+                order.warranty_refund_method = norm_method
+                order.estimated_total = Decimal("0")
+                order.warranty = RepairOrder.WarrantyPeriod.NO_WARRANTY
+                order.warranty_expires_at = None
+                order.status = RepairOrder.Status.ENTREGADO_SIN_REPARAR
+                order.ready_at = order.ready_at or now
+                order.delivered_at = now
+                order.delivered_by = user
+                order.save()
+
+                if parent:
+                    parent.warranty = RepairOrder.WarrantyPeriod.NO_WARRANTY
+                    parent.warranty_expires_at = None
+                    parent.save(update_fields=['warranty', 'warranty_expires_at'])
+
+            elif res_mode == "RETURN":
+                order.estimated_total = Decimal("0")
+                order.status = RepairOrder.Status.ENTREGADO_SIN_REPARAR
+                order.ready_at = order.ready_at or now
+                order.delivered_at = now
+                order.delivered_by = user
+                if input.void_parent_warranty:
+                    order.warranty = RepairOrder.WarrantyPeriod.NO_WARRANTY
+                    order.warranty_expires_at = None
+                    if parent:
+                        parent.warranty = RepairOrder.WarrantyPeriod.NO_WARRANTY
+                        parent.warranty_expires_at = None
+                        parent.save(update_fields=['warranty', 'warranty_expires_at'])
+                order.save()
+
+        order = RepairOrder.objects.select_related(
+            'client', 'device', 'supplier', 'parent_order', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts', 'parent_order__parts', 'parent_order__parts__supplier', 'device__photos').get(id=order.id)
         return RepairOrderType.from_model(order)

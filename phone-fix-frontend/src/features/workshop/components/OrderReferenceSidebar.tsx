@@ -61,6 +61,44 @@ export const OrderReferenceSidebar: React.FC<OrderReferenceSidebarProps> = ({
       <div className={`${isMobileExpanded ? 'block' : 'hidden'} lg:block px-5 py-4 text-xs`}>
         {/* 1. Datos del Equipo y Cliente */}
         <section className="pb-3.5 border-b border-[#1E293B]/60 space-y-1.5">
+          {order.isWarrantyClaim && (
+            <div className="mb-2.5 p-2.5 rounded-xl bg-purple-500/10 border border-purple-500/35 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-300">
+                  🛡️ Reingreso Garantía
+                </span>
+                {order.parentTicketNumber && (
+                  <span className="font-mono text-[10px] font-bold text-purple-200">
+                    De #{order.parentTicketNumber}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1 pt-0.5">
+                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                  order.warrantyCheckNoCrack
+                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                    : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                }`}>
+                  {order.warrantyCheckNoCrack ? '✓' : '✕'} Sin fisura/rotura
+                </span>
+                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                  order.warrantyCheckNoImpact
+                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                    : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                }`}>
+                  {order.warrantyCheckNoImpact ? '✓' : '✕'} Sin golpes
+                </span>
+                <span className={`px-1.5 py-0.5 rounded text-[9px] font-bold border ${
+                  order.warrantyCheckNoMoisture
+                    ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                    : 'bg-rose-500/15 border-rose-500/30 text-rose-300'
+                }`}>
+                  {order.warrantyCheckNoMoisture ? '✓' : '✕'} Sin humedad
+                </span>
+              </div>
+            </div>
+          )}
+
           <span className="block text-[10px] font-bold uppercase tracking-wider text-[#64748B] mb-2">
             Datos del Equipo
           </span>

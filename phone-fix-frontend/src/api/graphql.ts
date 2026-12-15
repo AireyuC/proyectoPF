@@ -162,6 +162,22 @@ export const GET_REPAIR_ORDERS = gql`
       clientPhone
       clientPhoneReference
       isQuickService
+      isWarrantyClaim
+      isWarrantyOfWarranty
+      parentTicketNumber
+      parentDiagnosis
+      parentWork
+      parentPartsSummary
+      parentWarrantyExpiresAt
+      parentTotalCollected
+      warrantyClaimReason
+      warrantyCheckNoCrack
+      warrantyCheckNoImpact
+      warrantyCheckNoMoisture
+      warrantyRefundAmount
+      warrantyRefundMethod
+      warrantyDiscountApplied
+      warrantyClaimsCount
       device {
         id
         brand
@@ -250,6 +266,22 @@ export const GET_REPAIR_ORDER = gql`
       clientPhone
       clientPhoneReference
       isQuickService
+      isWarrantyClaim
+      isWarrantyOfWarranty
+      parentTicketNumber
+      parentDiagnosis
+      parentWork
+      parentPartsSummary
+      parentWarrantyExpiresAt
+      parentTotalCollected
+      warrantyClaimReason
+      warrantyCheckNoCrack
+      warrantyCheckNoImpact
+      warrantyCheckNoMoisture
+      warrantyRefundAmount
+      warrantyRefundMethod
+      warrantyDiscountApplied
+      warrantyClaimsCount
       device {
         id
         brand
@@ -1211,6 +1243,43 @@ export const CONVERT_QUICK_SERVICE_TO_NORMAL = gql`
       clientName
       clientPhone
       estimatedTotal
+    }
+  }
+`;
+
+export const CREATE_WARRANTY_CLAIM_ORDER = gql`
+  mutation CreateWarrantyClaimOrder($input: CreateWarrantyClaimInput!) {
+    createWarrantyClaimOrder(input: $input) {
+      id
+      ticketNumber
+      status
+      statusDisplay
+      isWarrantyClaim
+      isWarrantyOfWarranty
+      parentTicketNumber
+      clientName
+      estimatedTotal
+    }
+  }
+`;
+
+export const RESOLVE_WARRANTY_CLAIM = gql`
+  mutation ResolveWarrantyClaim($input: ResolveWarrantyClaimInput!) {
+    resolveWarrantyClaim(input: $input) {
+      id
+      ticketNumber
+      status
+      statusDisplay
+      estimatedTotal
+      remainingBalance
+      warranty
+      warrantyDisplay
+      warrantyRefundAmount
+      warrantyRefundMethod
+      warrantyDiscountApplied
+      technicianNotes
+      authorizedWork
+      deliveryPromiseDate
     }
   }
 `;
