@@ -41,9 +41,7 @@ export const CashClosePage: React.FC = () => {
 
   // Estado cierre (Efectivo + Banco QR)
   const [actualCash, setActualCash] = useState<number | ''>('');
-  const [expensesCash, setExpensesCash] = useState<number | ''>('');
   const [actualQr, setActualQr] = useState<number | ''>('');
-  const [expensesQr, setExpensesQr] = useState<number | ''>('');
   const [closeNotes, setCloseNotes] = useState('');
   const [closeSuccess, setCloseSuccess] = useState<any | null>(null);
   const [openSuccess, setOpenSuccess] = useState<any | null>(null);
@@ -104,14 +102,12 @@ export const CashClosePage: React.FC = () => {
   const sessionMovements: any[] = movementsData?.cashMovements || [];
 
   const summary = drawerData?.activeDrawerSummary;
-  const manualExtraExpenses = Number(expensesCash || 0);
-  const manualExtraExpensesQr = Number(expensesQr || 0);
-  const expectedCash = (summary ? summary.expectedDrawerCash : 0) - manualExtraExpenses;
-  const expectedQr = (summary ? summary.expectedBankQr : 0) - manualExtraExpensesQr;
-  const totalQrOutflows = (summary?.todayExpensesQr || 0) + (summary?.todayMovementsExpensesQr || 0) + (summary?.todayRefundsQr || 0) + (summary?.todayChangeQr || 0) + (summary?.todayTransferQrToCash || 0) + manualExtraExpensesQr;
+  const expectedCash = summary ? summary.expectedDrawerCash : 0;
+  const expectedQr = summary ? summary.expectedBankQr : 0;
+  const totalQrOutflows = (summary?.todayExpensesQr || 0) + (summary?.todayMovementsExpensesQr || 0) + (summary?.todayRefundsQr || 0) + (summary?.todayChangeQr || 0) + (summary?.todayTransferQrToCash || 0);
   const netWorkshopCollected = ((summary?.todayRepairsCash || 0) + (summary?.todayRepairsQr || 0)) - (summary?.todayChangeQr || 0);
   const totalDayExpenses = (summary?.todayMovementsExpensesCash || 0) + (summary?.todayMovementsExpensesQr || 0);
-  const totalSessionOutflows = (summary?.todayExpensesCash || 0) + (summary?.todayExpensesQr || 0) + totalDayExpenses + (summary?.todayRefundsCash || 0) + (summary?.todayRefundsQr || 0) + manualExtraExpenses + manualExtraExpensesQr;
+  const totalSessionOutflows = (summary?.todayExpensesCash || 0) + (summary?.todayExpensesQr || 0) + totalDayExpenses + (summary?.todayRefundsCash || 0) + (summary?.todayRefundsQr || 0);
   const counted = Number(actualCash || 0);
   const difference = actualCash !== '' ? counted - expectedCash : 0;
   const countedQr = Number(actualQr || 0);
@@ -167,17 +163,15 @@ export const CashClosePage: React.FC = () => {
       const res = await closeSessionMutation({
         variables: {
           actualCash: Number(actualCash),
-          expensesCash: Number(expensesCash || 0),
+          expensesCash: 0,
           actualQr: Number(actualQr),
-          expensesQr: Number(expensesQr || 0),
+          expensesQr: 0,
           closeNotes: closeNotes.trim() || undefined
         }
       });
       setCloseSuccess(res.data.closeCashSession);
       setActualCash('');
-      setExpensesCash(0);
       setActualQr('');
-      setExpensesQr(0);
       setCloseNotes('');
       await refetchSession();
       await refetchDrawer();
@@ -473,7 +467,7 @@ export const CashClosePage: React.FC = () => {
         <div className="space-y-6">
           
           {/* Grid de Métricas del Arqueo en Vivo */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4">
             
             {/* Efectivo Esperado en Mano */}
             <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl p-5 space-y-2">
@@ -490,7 +484,7 @@ export const CashClosePage: React.FC = () => {
                 {formatMoney(expectedCash)}
               </p>
               <p className="text-[11px] text-[#64748B]">
-                Base ({formatMoney(currentSession.initialCash)}){manualExtraExpenses > 0 ? ` • Salidas men: -${formatMoney(manualExtraExpenses)}` : ' + Entradas - Salidas'}
+                Base ({formatMoney(currentSession.initialCash)}) + Entradas - Salidas
               </p>
             </div>
 
@@ -554,7 +548,7 @@ export const CashClosePage: React.FC = () => {
             </div>
 
             {/* Egresos Repuestos Caseta y Gastos */}
-            <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl p-5 space-y-2">
+            <div className="col-span-2 lg:col-span-1 bg-[#0D121F] border border-[#1E293B] rounded-2xl p-4 sm:p-5 space-y-2">
               <div className="flex items-center justify-between text-xs text-[#94A3B8]">
                 <div>
                   <span className="font-bold uppercase tracking-wider text-[10px] text-white">Gastos / Salidas</span>
@@ -569,10 +563,10 @@ export const CashClosePage: React.FC = () => {
               </p>
               <div className="text-[11px] text-[#94A3B8] flex items-center justify-between font-mono">
                 <span className="text-rose-400">
-                  💵 Ef: {formatMoney((summary?.todayExpensesCash || 0) + (summary?.todayCashMovementsExpensesCash || 0) + manualExtraExpenses)}
+                  💵 Ef: {formatMoney((summary?.todayExpensesCash || 0) + (summary?.todayMovementsExpensesCash || 0))}
                 </span>
                 <span className="text-purple-400">
-                  📱 QR: {formatMoney((summary?.todayExpensesQr || 0) + (summary?.todayCashMovementsExpensesQr || 0) + manualExtraExpensesQr)}
+                  📱 QR: {formatMoney((summary?.todayExpensesQr || 0) + (summary?.todayMovementsExpensesQr || 0))}
                 </span>
               </div>
             </div>
@@ -593,11 +587,11 @@ export const CashClosePage: React.FC = () => {
                   Registra pagos de caja chica (personal, insumos, servicios) con su propia descripción o traspasa saldo entre Banco QR y Efectivo sin afectar tu ganancia.
                 </p>
               </div>
-              <div className="flex items-center gap-2 flex-wrap shrink-0">
+              <div className="grid grid-cols-1 sm:flex sm:items-center gap-2 w-full sm:w-auto shrink-0">
                 <button
                   type="button"
                   onClick={() => handleOpenMovementModal('GASTO')}
-                  className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                  className="justify-center px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <Plus size={14} />
                   Registrar Gasto del Día
@@ -605,7 +599,7 @@ export const CashClosePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleOpenMovementModal('TRASPASO')}
-                  className="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                  className="justify-center px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer"
                 >
                   <ArrowLeftRight size={14} />
                   Traspaso QR ↔ Efectivo
@@ -677,7 +671,7 @@ export const CashClosePage: React.FC = () => {
           {/* Formulario de Arqueo y Cierre */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             
-            <form onSubmit={handleCloseSession} className="lg:col-span-2 bg-[#0D121F] border border-[#1E293B] rounded-3xl p-6 md:p-8 space-y-6">
+            <form onSubmit={handleCloseSession} className="lg:col-span-2 bg-[#0D121F] border border-[#1E293B] rounded-2xl sm:rounded-3xl p-4 sm:p-6 md:p-8 space-y-5 sm:space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#1E293B]">
                 <div className="flex items-center gap-2">
                   <Lock size={18} className="text-[#00E5FF]" />
@@ -701,7 +695,7 @@ export const CashClosePage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                   <div>
                     <label className="block text-[#94A3B8] font-semibold mb-1.5">
                       Base Inicial Efectivo (Bs.)
@@ -711,22 +705,6 @@ export const CashClosePage: React.FC = () => {
                       disabled
                       value={formatMoney(currentSession.initialCash)}
                       className="w-full px-3.5 py-2.5 bg-[#0D121F]/70 border border-[#1E293B] rounded-xl text-[#94A3B8] font-bold outline-none cursor-not-allowed"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[#94A3B8] font-semibold mb-1.5">
-                      Salidas Menores Efectivo (Bs.)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      value={expensesCash}
-                      onFocus={e => e.target.select()}
-                      onChange={e => setExpensesCash(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                      className="w-full px-3.5 py-2.5 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white outline-none focus:border-emerald-400"
-                      placeholder="0.00"
                     />
                   </div>
 
@@ -787,7 +765,7 @@ export const CashClosePage: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                   <div>
                     <label className="block text-[#94A3B8] font-semibold mb-1.5">
                       Fondo Inicial QR (Bs.)
@@ -797,22 +775,6 @@ export const CashClosePage: React.FC = () => {
                       disabled
                       value={formatMoney(currentSession.initialQr || 0)}
                       className="w-full px-3.5 py-2.5 bg-[#0D121F]/70 border border-[#1E293B] rounded-xl text-[#94A3B8] font-bold outline-none cursor-not-allowed"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[#94A3B8] font-semibold mb-1.5">
-                      Salidas Menores por QR (Bs.)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      value={expensesQr}
-                      onFocus={e => e.target.select()}
-                      onChange={e => setExpensesQr(e.target.value === '' ? '' : parseFloat(e.target.value))}
-                      className="w-full px-3.5 py-2.5 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
-                      placeholder="0.00"
                     />
                   </div>
 
@@ -871,7 +833,7 @@ export const CashClosePage: React.FC = () => {
                   value={closeNotes}
                   onChange={e => setCloseNotes(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white text-xs outline-none focus:border-[#00E5FF]"
-                  placeholder="Ej: Justificación de salidas menores, diferencias o motivo de cierre"
+                  placeholder="Ej: Justificación de diferencias, observaciones o motivo de cierre"
                 />
               </div>
 
@@ -1192,7 +1154,9 @@ export const CashClosePage: React.FC = () => {
                   <div className="flex justify-between"><span className="text-slate-400">+ Ventas Mostrador:</span><span className="text-emerald-300">{formatMoney(selectedHistorySession.salesCash || 0)}</span></div>
                   <div className="flex justify-between"><span className="text-slate-400">+ Cobros Taller:</span><span className="text-emerald-300">{formatMoney(selectedHistorySession.repairsCash || 0)}</span></div>
                   <div className="flex justify-between"><span className="text-slate-400">- Gastos / Repuestos:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.expensesCash || 0)}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-400">- Salidas Menores Cierre:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.manualExpensesCash || 0)}</span></div>
+                  {Number(selectedHistorySession.manualExpensesCash || 0) > 0 && (
+                    <div className="flex justify-between"><span className="text-slate-400">- Salidas Menores Cierre:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.manualExpensesCash || 0)}</span></div>
+                  )}
                   <div className="flex justify-between"><span className="text-slate-400">- Devoluciones Seña:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.depositRefundsCash || 0)}</span></div>
                   {selectedHistorySession.status === 'CERRADA' && (
                     <div className="pt-2 mt-1 border-t border-slate-800 space-y-1">
@@ -1217,7 +1181,9 @@ export const CashClosePage: React.FC = () => {
                   <div className="flex justify-between"><span className="text-slate-400">+ Ventas Mostrador QR:</span><span className="text-cyan-300">{formatMoney(selectedHistorySession.salesQr || 0)}</span></div>
                   <div className="flex justify-between"><span className="text-slate-400">+ Cobros Taller QR:</span><span className="text-cyan-300">{formatMoney(selectedHistorySession.repairsQr || 0)}</span></div>
                   <div className="flex justify-between"><span className="text-slate-400">- Gastos / Repuestos QR:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.expensesQr || 0)}</span></div>
-                  <div className="flex justify-between"><span className="text-slate-400">- Salidas Menores QR:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.manualExpensesQr || 0)}</span></div>
+                  {Number(selectedHistorySession.manualExpensesQr || 0) > 0 && (
+                    <div className="flex justify-between"><span className="text-slate-400">- Salidas Menores QR:</span><span className="text-rose-400">-{formatMoney(selectedHistorySession.manualExpensesQr || 0)}</span></div>
+                  )}
                   <div className="flex justify-between"><span className="text-slate-400">- Cambios / Devol. QR:</span><span className="text-rose-400">-{formatMoney((selectedHistorySession.changeQrOut || 0) + (selectedHistorySession.depositRefundsQr || 0))}</span></div>
                   {selectedHistorySession.status === 'CERRADA' && (
                     <div className="pt-2 mt-1 border-t border-slate-800 space-y-1">

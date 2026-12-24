@@ -589,21 +589,21 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
       </div>
 
       {/* Footer Fijo de Entrega */}
-      <div className="px-5 py-3 bg-[#131926] border-t border-[#1E293B] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+      <div className="px-4 sm:px-5 py-3 bg-[#131926] border-t border-[#1E293B] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
         {isOrderClosed ? (
           <>
-            <span className="text-[11px] text-[#64748B]">Ciclo de taller finalizado.</span>
+            <span className="text-[11px] text-[#64748B] hidden sm:inline">Ciclo de taller finalizado.</span>
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl bg-[#0D121F] border border-[#1E293B] text-white font-bold text-xs cursor-pointer"
+              className="w-full sm:w-auto px-4 py-2 rounded-xl bg-[#0D121F] border border-[#1E293B] text-white font-bold text-xs cursor-pointer"
             >
               Cerrar
             </button>
           </>
         ) : subMode === 'PAY' ? (
           <>
-            <span className="text-[11px] text-[#64748B]">
+            <span className="text-[11px] text-[#64748B] hidden sm:inline">
               {needsPaymentMethodSelection
                 ? 'Selecciona Efectivo, QR o Ambos para habilitar el cobro.'
                 : 'Se registrará tu usuario como responsable y se generará el Recibo PDF.'}
@@ -612,20 +612,20 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
               type="button"
               disabled={needsPaymentMethodSelection}
               onClick={() => onDeliver(true)}
-              className="px-4 py-2 rounded-xl bg-emerald-500 hover:brightness-110 text-[#04130D] font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-lg shadow-emerald-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-xl bg-emerald-500 hover:brightness-110 text-[#04130D] font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-lg shadow-emerald-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               <CheckCircle size={15} /> Confirmar Cobro y Entregar Equipo
             </button>
           </>
         ) : (
           <>
-            <span className="text-[11px] text-[#64748B]">
+            <span className="text-[11px] text-[#64748B] hidden sm:inline">
               El equipo pasará a Entregado sin Reparar.
             </span>
             <button
               type="button"
               onClick={onRefund}
-              className="px-4 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer"
+              className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer"
             >
               <XCircle size={15} /> Devolver Dispositivo y Reintegrar Seña
             </button>

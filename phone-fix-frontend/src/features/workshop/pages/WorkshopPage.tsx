@@ -17,7 +17,9 @@ type WorkshopPhase = 'DIAGNOSTICO' | 'ESPERA' | 'REPARACION' | 'RETIRO' | 'ENTRE
 
 export const WorkshopPage: React.FC = () => {
   const [activePhase, setActivePhase] = useState<WorkshopPhase>('DIAGNOSTICO');
-  const [viewMode, setViewMode] = useState<'TABLE' | 'CARDS'>('TABLE');
+  const [viewMode, setViewMode] = useState<'TABLE' | 'CARDS'>(() =>
+    typeof window !== 'undefined' && window.innerWidth < 768 ? 'CARDS' : 'TABLE'
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedTicketNumber, setSelectedTicketNumber] = useState<string | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -229,7 +231,7 @@ export const WorkshopPage: React.FC = () => {
       </div>
 
       {/* 2. BARRA DE 5 ETAPAS LIMPIA (PESTAÑAS DE LÍNEA CON CONTADORES) */}
-      <div className="border-b border-[#1E293B] flex items-center gap-1 overflow-x-auto">
+      <div className="border-b border-[#1E293B] flex items-center gap-1 overflow-x-auto no-scrollbar">
         {phaseTabs.map((tab) => {
           const isActive = activePhase === tab.key;
           return (
@@ -283,9 +285,21 @@ export const WorkshopPage: React.FC = () => {
               className="bg-[#0D121F] border border-[#1E293B] hover:border-[#00E5FF]/50 rounded-xl p-4 space-y-2.5 cursor-pointer transition"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono font-extrabold text-[#00E5FF] text-xs">
-                  #{order.ticketNumber}
-                </span>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-mono font-extrabold text-[#00E5FF] text-xs">
+                    #{order.ticketNumber}
+                  </span>
+                  {order.isQuickService && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 font-bold text-[9px]">
+                      ⚡ Rápido
+                    </span>
+                  )}
+                  {order.isWarrantyClaim && (
+                    <span className="px-1.5 py-0.5 rounded bg-purple-500/15 text-purple-300 border border-purple-500/35 font-bold text-[9px]">
+                      🛡️ Garantía
+                    </span>
+                  )}
+                </div>
                 {getStatusBadge(order.status, order.statusDisplay)}
               </div>
 
@@ -306,13 +320,25 @@ export const WorkshopPage: React.FC = () => {
                 <span className="font-mono text-slate-300">
                   Total:{' '}
                   <strong className="text-white">
-                    {order.estimatedTotal > 0 ? formatMoney(order.estimatedTotal) : 'Por cotizar'}
+                    {order.estimatedTotal > 0
+                      ? formatMoney(order.estimatedTotal)
+                      : order.isWarrantyClaim
+                      ? 'Garantía (Bs. 0)'
+                      : 'Por cotizar'}
                   </strong>
                 </span>
                 <div className="flex items-center gap-2">
-                  <span className="font-mono font-bold text-[#00E5FF]">
-                    Saldo: {formatMoney(order.remainingBalance)}
-                  </span>
+                  {order.estimatedTotal > 0 ? (
+                    order.remainingBalance > 0 ? (
+                      <span className="font-mono font-bold text-[#00E5FF]">
+                        Saldo: {formatMoney(order.remainingBalance)}
+                      </span>
+                    ) : (
+                      <span className="font-mono font-bold text-emerald-400">Pagado</span>
+                    )
+                  ) : (
+                    <span className="font-mono text-[#64748B]">Saldo: —</span>
+                  )}
                   <WhatsAppActionButton
                     phonePrimary={order.clientPhone}
                     phoneReference={order.clientPhoneReference}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { 
@@ -57,6 +57,7 @@ export const PosPage: React.FC = () => {
   const [ticketAttachResult, setTicketAttachResult] = useState<{ ticket: string; count: number; total: number } | null>(null);
 
   const [searchTerm, setSearchTerm] = useState('');
+  const cartSectionRef = useRef<HTMLDivElement>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [cart, setCart] = useState<CartItem[]>([]);
   const [showCheckout, setShowCheckout] = useState(false);
@@ -395,13 +396,13 @@ export const PosPage: React.FC = () => {
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {/* Botón Venta Libre / Al Aire (Exclusivo ADMIN o permiso) */}
             <Can permission="ventas.pos.venta_libre">
               <button
                 type="button"
                 onClick={() => setShowManualModal(true)}
-                className="flex items-center gap-1.5 px-3 py-2 bg-[#00E5FF]/10 text-[#00E5FF] hover:bg-[#00E5FF]/20 border border-[#00E5FF]/30 rounded-xl text-xs font-bold transition-all cursor-pointer glow-cyan-subtle shrink-0"
+                className="flex-1 sm:flex-none justify-center flex items-center gap-1.5 px-3 py-2 bg-[#00E5FF]/10 text-[#00E5FF] hover:bg-[#00E5FF]/20 border border-[#00E5FF]/30 rounded-xl text-xs font-bold transition-all cursor-pointer glow-cyan-subtle shrink-0"
               >
                 <Sparkles size={14} />
                 Venta al Aire / Manual
@@ -411,7 +412,7 @@ export const PosPage: React.FC = () => {
             <select
               value={selectedCategory}
               onChange={e => setSelectedCategory(e.target.value)}
-              className="px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-xs text-[#94A3B8] outline-none"
+              className="flex-1 sm:flex-none px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-xs text-[#94A3B8] outline-none"
             >
               <option value="ALL">Todas las Categorías</option>
               <option value="ACCESORIO">Accesorios</option>
@@ -474,10 +475,34 @@ export const PosPage: React.FC = () => {
 
       </div>
 
+      {/* Barra flotante solo móvil para saltar directo al carrito sin duplicarlo */}
+      {cart.length > 0 && (
+        <div className="lg:hidden sticky bottom-0 -mx-3 sm:-mx-4 z-20 px-3 py-2.5 bg-[#131926]/95 backdrop-blur-md border-t border-[#00E5FF]/35 flex items-center justify-between gap-3 shadow-2xl">
+          <div className="min-w-0">
+            <span className="block text-[10px] font-bold uppercase text-[#94A3B8]">
+              Carrito ({cart.reduce((a, b) => a + b.qty, 0)} ítem{cart.reduce((a, b) => a + b.qty, 0) === 1 ? '' : 's'})
+            </span>
+            <strong className="font-mono text-sm font-extrabold text-[#00E5FF]">
+              {formatMoney(cart.reduce((acc, item) => acc + item.price * item.qty, 0))}
+            </strong>
+          </div>
+          <button
+            type="button"
+            onClick={() => cartSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            className="px-4 py-2 rounded-xl bg-[#00E5FF] text-[#080B11] font-extrabold text-xs flex items-center gap-1.5 shadow-lg shrink-0 cursor-pointer"
+          >
+            <ShoppingCart size={14} /> Ir a Cobrar ↓
+          </button>
+        </div>
+      )}
+
       {/* ======================================================== */}
       {/* SECCIÓN DERECHA: CARRITO DE VENTA Y COBRO */}
       {/* ======================================================== */}
-      <div className="w-full lg:w-96 bg-[#0D121F] border border-[#1E293B] rounded-2xl p-5 flex flex-col justify-between shrink-0 space-y-4">
+      <div
+        ref={cartSectionRef}
+        className="w-full lg:w-96 bg-[#0D121F] border border-[#1E293B] rounded-2xl p-4 sm:p-5 flex flex-col justify-between shrink-0 space-y-4"
+      >
         
         {/* Cabecera Carrito */}
         <div className="space-y-3 pb-3 border-b border-[#1E293B]">

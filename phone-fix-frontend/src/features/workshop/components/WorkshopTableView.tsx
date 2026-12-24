@@ -97,16 +97,24 @@ export const WorkshopTableView: React.FC<WorkshopTableViewProps> = ({
 
                 <td className="py-3 px-4 text-right font-mono whitespace-nowrap">
                   {order.estimatedTotal === 0 ? (
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                      Por cotizar
-                    </span>
+                    order.isWarrantyClaim ? (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/35">
+                        Garantía (Bs. 0)
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                        Por cotizar
+                      </span>
+                    )
                   ) : (
                     <strong className="text-white">{formatMoney(order.estimatedTotal)}</strong>
                   )}
                 </td>
 
                 <td className="py-3 px-4 text-right font-mono font-bold whitespace-nowrap">
-                  {order.remainingBalance > 0 ? (
+                  {order.estimatedTotal === 0 ? (
+                    <span className="text-[#64748B] font-normal">—</span>
+                  ) : order.remainingBalance > 0 ? (
                     <span className="text-[#00E5FF]">{formatMoney(order.remainingBalance)}</span>
                   ) : (
                     <span className="text-emerald-400">Pagado</span>

@@ -679,7 +679,7 @@ export const AccountingLedgerPage: React.FC = () => {
         </div>
 
         {/* 5. Ganancia Limpia */}
-        <div className="p-4 rounded-2xl bg-gradient-to-br from-cyan-950/40 to-emerald-950/40 border border-cyan-400/40 space-y-1 col-span-2 sm:col-span-1">
+        <div className="p-4 rounded-2xl bg-gradient-to-br from-cyan-950/40 to-emerald-950/40 border border-cyan-400/40 space-y-1 col-span-2 lg:col-span-1">
           <div className="flex items-center justify-between text-cyan-300 text-[11px] font-bold">
             <span>Ganancia Limpia</span>
             <TrendingUp size={15} className="text-cyan-400" />
@@ -744,7 +744,66 @@ export const AccountingLedgerPage: React.FC = () => {
           /* ======================================================== */
           /* VISTA 1: COMPACTADA POR TICKET / TRABAJO                */
           /* ======================================================== */
-          <div className="overflow-x-auto">
+          <>
+          <div className="md:hidden divide-y divide-[#1E293B]/70">
+            {groupedTickets.map((group) => {
+              const isExpanded = Boolean(expandedTickets[group.ticketCode]);
+              return (
+                <div key={group.ticketCode} className={isExpanded ? 'bg-[#131926]/80' : ''}>
+                  <div
+                    onClick={() => toggleTicketExpand(group.ticketCode)}
+                    className="p-3.5 space-y-2 cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono font-extrabold text-cyan-400 text-xs">
+                        {group.ticketCode}
+                      </span>
+                      <span className="font-mono text-[10px] text-slate-400">
+                        {new Date(group.latestTimestamp).toLocaleDateString('es-BO')} · {group.entries.length} mov.
+                      </span>
+                    </div>
+                    <p className="text-xs text-white font-medium line-clamp-2">{group.clientAndDevice}</p>
+                    <div className="grid grid-cols-3 gap-2 pt-1.5 border-t border-[#1E293B]/60 text-[11px] font-mono">
+                      <div>
+                        <span className="block text-[9px] text-slate-500 uppercase font-sans">Cobrado</span>
+                        <strong className="text-emerald-400">{formatMoney(group.totalIncome)}</strong>
+                      </div>
+                      <div>
+                        <span className="block text-[9px] text-slate-500 uppercase font-sans">Gastos</span>
+                        <strong className="text-rose-400">{formatMoney(group.totalExpense)}</strong>
+                      </div>
+                      <div className="text-right">
+                        <span className="block text-[9px] text-slate-500 uppercase font-sans">Neto</span>
+                        <strong className={group.netProfit >= 0 ? 'text-cyan-300' : 'text-rose-400'}>
+                          {formatMoney(group.netProfit)}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                  {isExpanded && (
+                    <div className="px-3.5 pb-3.5 space-y-1.5 border-t border-[#1E293B]/60 pt-2.5 bg-[#080B11]/60">
+                      {group.entries.map((sub: any) => (
+                        <div key={sub.id} className="p-2.5 rounded-xl bg-[#0D121F] border border-[#1E293B] text-[11px] space-y-1">
+                          <div className="flex items-center justify-between gap-2">
+                            {getEntryTypeBadge(sub.entryType)}
+                            <span className={`font-mono font-bold ${sub.netAmount >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                              {sub.netAmount >= 0 ? `+${formatMoney(sub.netAmount)}` : formatMoney(sub.netAmount)}
+                            </span>
+                          </div>
+                          <p className="text-slate-200">{sub.concept}</p>
+                          <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
+                            <span>{sub.userOrTech}</span>
+                            <span>{new Date(sub.timestamp).toLocaleTimeString('es-BO', { hour: '2-digit', minute: '2-digit' })}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-[#101623] text-slate-400 border-b border-[#1E293B] text-[10px] uppercase font-semibold tracking-wider">
                 <tr>
@@ -918,11 +977,34 @@ export const AccountingLedgerPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          </>
         ) : (
           /* ======================================================== */
           /* VISTA 2: MOVIMIENTOS INDIVIDUALES (DETALLADO)           */
           /* ======================================================== */
-          <div className="overflow-x-auto">
+          <>
+          <div className="md:hidden divide-y divide-[#1E293B]/70">
+            {filteredEntries.map((e: any) => (
+              <div key={e.id} className="p-3.5 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  {getEntryTypeBadge(e.entryType)}
+                  <span className="font-mono text-[10px] text-slate-400">
+                    {new Date(e.timestamp).toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' })}
+                  </span>
+                </div>
+                <p className="text-white font-medium leading-snug">{e.concept}</p>
+                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-[#1E293B]/60">
+                  <span className="font-mono text-[11px] font-bold text-cyan-400">
+                    {e.referenceCode} <span className="text-slate-500 font-normal">· {e.userOrTech}</span>
+                  </span>
+                  <strong className={`font-mono text-sm ${e.netAmount >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    {e.netAmount >= 0 ? `+${formatMoney(e.netAmount)}` : formatMoney(e.netAmount)}
+                  </strong>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="bg-[#101623] text-slate-400 border-b border-[#1E293B] text-[10px] uppercase font-semibold tracking-wider">
                 <tr>
@@ -1022,6 +1104,7 @@ export const AccountingLedgerPage: React.FC = () => {
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 

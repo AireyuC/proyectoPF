@@ -320,7 +320,7 @@ export const DebtsPage: React.FC = () => {
       {/* Barra de Filtros */}
       <div className="p-4 rounded-2xl bg-[#0D121F] border border-[#1E293B] space-y-3 text-xs">
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="relative flex-1 min-w-[200px]">
+          <div className="relative w-full sm:flex-1 sm:min-w-[200px]">
             <Search size={14} className="absolute left-3 top-2.5 text-slate-500" />
             <input
               type="text"
@@ -440,8 +440,83 @@ export const DebtsPage: React.FC = () => {
         </div>
       )}
 
-      {/* Tabla Principal de Compras y Deudas */}
-      <div className="rounded-2xl border border-[#1E293B] bg-[#0D121F] overflow-hidden">
+      {/* Vista Tarjetas Móvil (< md) */}
+      <div className="md:hidden space-y-2.5">
+        {loading && items.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-400 bg-[#0D121F] border border-[#1E293B] rounded-2xl">
+            Cargando compras y deudas a casetas...
+          </div>
+        ) : items.length === 0 ? (
+          <div className="p-8 text-center text-xs text-slate-500 bg-[#0D121F] border border-[#1E293B] rounded-2xl">
+            No se encontraron registros con los filtros seleccionados.
+          </div>
+        ) : (
+          items.map(item => (
+            <div key={item.id} className="bg-[#0D121F] border border-[#1E293B] rounded-2xl p-3.5 space-y-2 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-start gap-2.5 min-w-0">
+                  {!item.isPaid ? (
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.includes(item.id)}
+                      onChange={() => toggleSelect(item.id)}
+                      className="accent-[#00E5FF] cursor-pointer mt-1 shrink-0"
+                    />
+                  ) : (
+                    <CheckCircle2 size={15} className="text-emerald-400 shrink-0 mt-0.5" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="font-bold text-white leading-snug">{item.name}</div>
+                    <div className="text-[11px] text-amber-300/90 font-semibold">{item.supplierName}</div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {item.deviceLabel} • {item.clientName}
+                    </div>
+                  </div>
+                </div>
+                <strong className="font-mono font-black text-amber-400 text-sm shrink-0">
+                  {formatMoney(item.cost)}
+                </strong>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#1E293B]/60">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-mono font-bold text-cyan-300 text-[11px]">#{item.ticketNumber}</span>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                    {item.orderStatusDisplay}
+                  </span>
+                </div>
+                {item.isPaid ? (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                    Pagado ({item.paymentMethod === 'QR' ? 'QR' : 'Ef.'})
+                  </span>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={paying || !isCajaOpen}
+                      onClick={() => handlePayParts([item.id], 'EFECTIVO', `"${item.name}"`)}
+                      className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold text-[11px] cursor-pointer disabled:opacity-40"
+                    >
+                      💵 Ef.
+                    </button>
+                    <button
+                      type="button"
+                      disabled={paying || !isCajaOpen}
+                      onClick={() => handlePayParts([item.id], 'QR', `"${item.name}"`)}
+                      className="px-2.5 py-1 rounded-lg bg-blue-500/15 border border-blue-500/30 text-blue-300 font-bold text-[11px] cursor-pointer disabled:opacity-40"
+                    >
+                      📱 QR
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Tabla Principal de Compras y Deudas (Escritorio) */}
+      <div className="hidden md:block rounded-2xl border border-[#1E293B] bg-[#0D121F] overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-[#131926] text-slate-400 border-b border-[#1E293B] text-[10px] uppercase font-bold tracking-wider">

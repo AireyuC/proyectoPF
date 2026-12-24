@@ -644,10 +644,10 @@ export const NewOrderPage: React.FC = () => {
   };
 
   return (
-    <div className="relative w-full max-w-[1440px] mx-auto pb-24">
-      {/* CAPA DE BLOQUEO DE CAJA CERRADA (por debajo del menú desplegable lateral) */}
+    <div className="relative w-full max-w-[1440px] mx-auto pb-6 sm:pb-8">
+      {/* CAPA DE BLOQUEO DE CAJA CERRADA (por debajo del menú desplegable lateral z-40) */}
       {!loadingCashSession && !isCajaOpen && !adminViewOnlyMode && (
-        <div className="fixed inset-0 md:left-64 z-30 bg-[#080B11]/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-30 bg-[#080B11]/80 backdrop-blur-md flex items-center justify-center p-4">
           <div className="bg-[#0D121F] border border-red-500/35 rounded-3xl p-7 max-w-md w-full text-center space-y-4 shadow-2xl">
             <div className="w-14 h-14 rounded-2xl bg-red-500/15 border border-red-500/30 text-red-400 flex items-center justify-center mx-auto">
               <Lock size={28} />
@@ -1014,29 +1014,29 @@ export const NewOrderPage: React.FC = () => {
           </div>
 
           {/* CINTA INFERIOR FIJA: SOLO COTIZADO · ADELANTO · DEBE + BOTÓN CONFIRMAR */}
-          <div className="fixed bottom-0 left-0 md:left-64 right-0 z-20 bg-[#131926]/95 backdrop-blur-md border-t border-[#1E293B] px-5 py-3 flex flex-wrap items-center justify-between gap-4 shadow-2xl">
-            <div className="flex items-center gap-6 flex-wrap">
+          <div className="sticky bottom-0 -mx-3 sm:-mx-4 md:-mx-6 lg:-mx-8 mt-6 z-20 bg-[#131926]/95 backdrop-blur-md border-t border-[#1E293B] px-3 sm:px-5 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 shadow-2xl">
+            <div className="grid grid-cols-3 gap-2 w-full sm:w-auto sm:flex sm:items-center sm:gap-6">
               <div>
-                <span className="block text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                <span className="block text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
                   COTIZADO
                 </span>
-                <strong className="font-mono text-base text-white">
+                <strong className="font-mono text-sm sm:text-base text-white">
                   {formatMoney(quotedNumeric)}
                 </strong>
               </div>
               <div>
-                <span className="block text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                <span className="block text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
                   ADELANTO
                 </span>
-                <strong className="font-mono text-base text-emerald-400">
+                <strong className="font-mono text-sm sm:text-base text-emerald-400">
                   {formatMoney(advanceNumeric)}
                 </strong>
               </div>
               <div>
-                <span className="block text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
+                <span className="block text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#64748B]">
                   DEBE
                 </span>
-                <strong className="font-mono text-base text-amber-400">
+                <strong className="font-mono text-sm sm:text-base text-amber-400">
                   {formatMoney(dueNumeric)}
                 </strong>
               </div>
@@ -1050,7 +1050,7 @@ export const NewOrderPage: React.FC = () => {
             <button
               type="submit"
               disabled={creatingOrder || !isCajaOpen || adminViewOnlyMode}
-              className={`px-6 py-2.5 rounded-xl font-extrabold text-xs sm:text-sm flex items-center gap-2 transition cursor-pointer shadow-lg ${
+              className={`w-full sm:w-auto justify-center px-5 sm:px-6 py-2.5 rounded-xl font-extrabold text-xs sm:text-sm flex items-center gap-2 transition cursor-pointer shadow-lg ${
                 !isCajaOpen || adminViewOnlyMode
                   ? 'bg-rose-500/20 text-rose-300 border border-rose-500/35 cursor-not-allowed'
                   : 'bg-emerald-500 hover:brightness-110 active:scale-[0.99] text-[#04130D] shadow-emerald-500/20 disabled:opacity-50'

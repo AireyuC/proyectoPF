@@ -424,7 +424,7 @@ export const QuickServicePanel: React.FC<QuickServicePanelProps> = ({
                     setClientName(e.target.value);
                     setMatchedExistingClient(null);
                   }}
-                  placeholder="Ej. María López"
+                  placeholder="Nombre y apellidos del cliente"
                   className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-amber-400 rounded-xl text-white placeholder-[#64748B] outline-none"
                 />
               </div>
@@ -799,7 +799,7 @@ export const QuickServicePanel: React.FC<QuickServicePanelProps> = ({
                   />
                 )}
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[10px] font-bold text-[#94A3B8] mb-1">Costo Compra (Bs.)</label>
                     <input
@@ -922,7 +922,7 @@ export const QuickServicePanel: React.FC<QuickServicePanelProps> = ({
                   className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] rounded-xl text-white placeholder-[#64748B] outline-none"
                 />
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="block text-[10px] font-bold text-amber-300 mb-1">Costo Compra / Caseta (Bs.) *</label>
                     <input

@@ -417,52 +417,52 @@ const MainLayout: React.FC = () => {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden bg-[#080B11]">
 
         {/* Header Superior Glassmorphism */}
-        <header className="h-16 px-4 md:px-8 bg-[#0D121F]/80 backdrop-blur-md border-b border-[#1E293B] flex items-center justify-between shrink-0 relative z-40">
+        <header className="h-14 sm:h-16 px-3 sm:px-4 md:px-8 bg-[#0D121F]/80 backdrop-blur-md border-b border-[#1E293B] flex items-center justify-between gap-2 shrink-0 relative z-40">
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
               onClick={() => setMobileMenuOpen(true)}
-              className="md:hidden p-2 text-[#94A3B8] hover:text-white rounded-lg hover:bg-[#131926] cursor-pointer"
+              className="md:hidden p-2 -ml-1 text-[#94A3B8] hover:text-white rounded-lg hover:bg-[#131926] cursor-pointer shrink-0"
             >
               <Menu size={22} />
             </button>
             <button
               onClick={toggleSidebar}
               title={isCollapsed ? "Expandir menú lateral" : "Colapsar a solo iconos"}
-              className="hidden md:flex p-2 text-[#94A3B8] hover:text-[#00E5FF] rounded-lg hover:bg-[#131926] transition-colors cursor-pointer"
+              className="hidden md:flex p-2 text-[#94A3B8] hover:text-[#00E5FF] rounded-lg hover:bg-[#131926] transition-colors cursor-pointer shrink-0"
             >
               <Menu size={20} />
             </button>
-            <h1 className="text-base md:text-lg font-bold text-white tracking-wide">
+            <h1 className="text-sm sm:text-base md:text-lg font-bold text-white tracking-wide truncate">
               {allMenuItems.find(i => i.path === location.pathname)?.label || 'Panel de Control'}
             </h1>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
             {/* Indicador de Estado de Caja Diaria */}
             <Link
               to="/caja"
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer border ${isCajaOpen
+              className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-bold transition-all cursor-pointer border ${isCajaOpen
                 ? 'bg-[#10B981]/10 text-[#10B981] border-[#10B981]/30 hover:bg-[#10B981]/20'
                 : 'bg-red-500/15 text-red-400 border-red-500/30 hover:bg-red-500/25 animate-pulse'
                 }`}
               title={isCajaOpen ? "Caja Diaria Abierta - Ver arqueo" : "Caja Diaria Cerrada - Clic para abrir"}
             >
-              <span className={`w-2 h-2 rounded-full ${isCajaOpen ? 'bg-[#10B981]' : 'bg-red-500'}`} />
+              <span className={`w-2 h-2 rounded-full shrink-0 ${isCajaOpen ? 'bg-[#10B981]' : 'bg-red-500'}`} />
               <span className="hidden sm:inline">
                 {isCajaOpen ? `Caja Abierta (Bs. ${Number(currentSession.initialCash).toFixed(0)})` : 'Caja Cerrada'}
               </span>
               <span className="sm:hidden">
-                {isCajaOpen ? 'Caja OK' : 'Cerrada'}
+                {isCajaOpen ? 'Caja' : 'Cerrada'}
               </span>
             </Link>
 
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#131926] border border-[#1E293B] text-xs text-[#94A3B8]">
+            <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#131926] border border-[#1E293B] text-xs text-[#94A3B8]">
               <Activity size={14} className="text-[#00E5FF] animate-pulse" />
               <span>Bolivia (BOB) • Montero</span>
             </div>
 
-            <div className="flex items-center gap-2 px-3 py-1 bg-[#00E5FF]/10 border border-[#00E5FF]/20 rounded-lg text-xs font-semibold text-[#00E5FF] max-w-[160px] sm:max-w-none">
+            <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1 bg-[#00E5FF]/10 border border-[#00E5FF]/20 rounded-lg text-[11px] sm:text-xs font-semibold text-[#00E5FF] max-w-[110px] sm:max-w-[180px] md:max-w-none">
               <span className="w-2 h-2 rounded-full bg-[#00E5FF] shadow-[0_0_6px_#00E5FF] shrink-0" />
               <span className="truncate" title={accountDisplayName}>{accountDisplayName}</span>
             </div>
@@ -471,7 +471,7 @@ const MainLayout: React.FC = () => {
         </header>
 
         {/* Contenedor scrolleable con altura 100% controlada */}
-        <main className="relative flex-1 min-h-0 overflow-y-auto p-4 md:p-6 lg:p-8">
+        <main className="relative flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 md:p-6 lg:p-8">
           <Outlet />
         </main>
 

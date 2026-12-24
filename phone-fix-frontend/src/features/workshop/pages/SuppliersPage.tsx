@@ -113,7 +113,7 @@ export const SuppliersPage: React.FC = () => {
 
         <button
           onClick={handleOpenCreate}
-          className="px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-extrabold text-xs tracking-wider uppercase rounded-xl shadow-lg shadow-cyan-500/20 active:scale-95 transition flex items-center gap-2 self-start md:self-auto"
+          className="w-full sm:w-auto justify-center px-4 py-2.5 bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-400 hover:to-blue-500 text-black font-extrabold text-xs tracking-wider uppercase rounded-xl shadow-lg shadow-cyan-500/20 active:scale-95 transition flex items-center gap-2 self-start md:self-auto"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
           Registrar Proveedor
@@ -121,7 +121,7 @@ export const SuppliersPage: React.FC = () => {
       </div>
 
       {/* Tarjetas de Estadísticas Rápidas */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="p-4 rounded-xl bg-[#0F1420] border border-slate-800 flex items-center justify-between">
           <div>
             <div className="text-xs font-semibold text-slate-400">Total Proveedores</div>

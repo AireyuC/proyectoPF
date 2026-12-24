@@ -79,6 +79,15 @@ body {
   box-shadow: 0 0 10px rgba(0, 229, 255, 0.2);
 }
 
+/* Ocultar barra de scroll en tiras horizontales móviles manteniendo el gesto táctil */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
 /* Evitar auto-zoom forzado en dispositivos móviles (iOS Safari / Android) al tocar inputs */
 /* Se mantiene el pellizco manual con dos dedos activo */
 @media screen and (max-width: 768px) {

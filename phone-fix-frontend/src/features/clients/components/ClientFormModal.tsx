@@ -98,7 +98,7 @@ export const ClientFormModal = ({ isOpen, onClose, clientToEdit }: ClientFormMod
                             type="text"
                             required
                             className="w-full p-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-teal-500 outline-none bg-slate-50"
-                            placeholder="Ej: Juan Pérez"
+                            placeholder="Nombre y apellidos del cliente"
                             value={formData.fullName}
                             onChange={(e) => setFormData({ ...formData, fullName: e.target.value })}
                         />

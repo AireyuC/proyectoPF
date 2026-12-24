@@ -639,20 +639,20 @@ export const WarrantyDiagnosisPanel: React.FC<WarrantyDiagnosisPanelProps> = ({
       </div>
 
       {/* FOOTER FIJO DE ACCIÓN */}
-      <div className="px-5 py-3 bg-[#131926] border-t border-[#1E293B] flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-        <span className="text-[11px] text-[#64748B]">
+      <div className="px-4 sm:px-5 py-3 bg-[#131926] border-t border-[#1E293B] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+        <span className="text-[11px] text-[#64748B] hidden sm:inline">
           {isAlreadyInRepair
             ? 'Ya en reparación por garantía. Puedes actualizar resolución o pasar a Piezas y Gastos.'
             : isAlreadyWaiting
             ? 'En Espera de Autorización del cliente.'
             : 'Confirma la resolución para avanzar el ticket.'}
         </span>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
           {isAlreadyInRepair && (
             <button
               type="button"
               onClick={onGoToParts}
-              className="px-3.5 py-2 rounded-xl bg-[#0D121F] border border-[#1E293B] hover:border-[#00E5FF] text-slate-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+              className="flex-1 sm:flex-none justify-center px-3.5 py-2.5 sm:py-2 rounded-xl bg-[#0D121F] border border-[#1E293B] hover:border-[#00E5FF] text-slate-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
             >
               Ir a Piezas <ArrowRight size={13} />
             </button>
@@ -661,7 +661,7 @@ export const WarrantyDiagnosisPanel: React.FC<WarrantyDiagnosisPanelProps> = ({
             type="button"
             disabled={loading}
             onClick={handleConfirmResolution}
-            className={`px-4 py-2 rounded-xl font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 ${
+            className={`flex-1 sm:flex-none justify-center px-4 py-2.5 sm:py-2 rounded-xl font-extrabold text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 ${
               resolution === 'REFUND'
                 ? 'bg-rose-500 hover:brightness-110 text-white'
                 : resolution === 'RETURN'

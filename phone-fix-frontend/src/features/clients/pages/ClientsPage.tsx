@@ -291,12 +291,12 @@ export const ClientsPage: React.FC = () => {
               required
               value={fullName}
               onChange={e => setFullName(e.target.value)}
-              placeholder="Ej. Ronald Justiniano"
+              placeholder="Nombre y apellidos del cliente"
               className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[#94A3B8] font-semibold mb-1">WhatsApp Principal *</label>
               <input

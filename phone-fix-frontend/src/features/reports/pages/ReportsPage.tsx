@@ -133,19 +133,19 @@ export const ReportsPage: React.FC = () => {
           </div>
 
           {period === 'custom' && (
-            <div className="flex items-center gap-1.5 bg-[#0D121F] border border-[#1E293B] rounded-xl px-2.5 py-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 bg-[#0D121F] border border-[#1E293B] rounded-xl px-2.5 py-1.5 text-xs w-full sm:w-auto">
               <input
                 type="date"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className="bg-transparent text-white outline-none text-xs"
+                className="flex-1 sm:flex-none bg-transparent text-white outline-none text-xs"
               />
               <span className="text-[#64748B]">→</span>
               <input
                 type="date"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
-                className="bg-transparent text-white outline-none text-xs"
+                className="flex-1 sm:flex-none bg-transparent text-white outline-none text-xs"
               />
             </div>
           )}

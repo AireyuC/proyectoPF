@@ -190,7 +190,7 @@ export const SupplierModal: React.FC<SupplierModalProps> = ({
               <input
                 type="text"
                 required
-                placeholder="Ej: Importadora Celular Montero / Caseta Don Mario"
+                placeholder="Nombre de la tienda o caseta"
                 value={formData.name}
                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 className="w-full bg-[#161D2C] border border-slate-700 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition"
@@ -238,7 +238,7 @@ export const SupplierModal: React.FC<SupplierModalProps> = ({
                 <User className="absolute left-3 top-3 w-4 h-4 text-slate-500" />
                 <input
                   type="text"
-                  placeholder="Ej: Téc. Roberto"
+                  placeholder="Nombre del encargado o vendedor"
                   value={formData.contactName}
                   onChange={(e) => setFormData({ ...formData, contactName: e.target.value })}
                   className="w-full bg-[#161D2C] border border-slate-700 focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 rounded-xl pl-9 pr-3 py-2.5 text-sm text-white placeholder-slate-500 outline-none transition"

@@ -250,7 +250,54 @@ export const UsersPage: React.FC = () => {
       {/* ======================================================== */}
       {activeTab === 'USERS' && (
         <div className="space-y-4">
-          <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl overflow-hidden">
+          {/* Vista Tarjetas Móvil (< md) */}
+          <div className="md:hidden space-y-2.5">
+            {users.map((u: any) => (
+              <div key={u.id} className="bg-[#0D121F] border border-[#1E293B] rounded-2xl p-3.5 space-y-2.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-lg bg-[#00E5FF]/10 text-[#00E5FF] border border-[#00E5FF]/20 flex items-center justify-center text-xs font-bold shrink-0">
+                      {u.username.charAt(0).toUpperCase()}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-mono font-bold text-white truncate">{u.username}</div>
+                      <div className="text-[11px] text-[#94A3B8] truncate">
+                        {u.firstName || u.lastName ? `${u.firstName} ${u.lastName}`.trim() : 'Sin nombre'}
+                      </div>
+                    </div>
+                  </div>
+                  {u.isAdmin ? (
+                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#10B981]/15 text-[#10B981] shrink-0">
+                      Super Admin
+                    </span>
+                  ) : (
+                    <span className="text-[10px] text-[#64748B] shrink-0">
+                      {u.permissions?.length || 0} perm.
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#1E293B]/60">
+                  <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-[#00E5FF]/10 text-[#00E5FF] border border-[#00E5FF]/20">
+                    {u.roleDisplay}
+                  </span>
+                  <select
+                    value={u.roleId || ''}
+                    onChange={e => handleAssignUserRole(u.id, e.target.value)}
+                    className="px-2.5 py-1.5 bg-[#131926] border border-[#1E293B] rounded-xl text-white text-[11px] outline-none focus:border-[#00E5FF] cursor-pointer"
+                  >
+                    <option value="">Seleccionar rol</option>
+                    {roles.map((r: any) => (
+                      <option key={r.id} value={r.id}>
+                        {r.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="hidden md:block bg-[#0D121F] border border-[#1E293B] rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead className="bg-[#131926] text-[#94A3B8] border-b border-[#1E293B] text-[10px] uppercase tracking-wider">
@@ -448,7 +495,7 @@ export const UsersPage: React.FC = () => {
               required
               value={username}
               onChange={e => setUsername(e.target.value)}
-              placeholder="Ej. tec_carlos o recepcion1"
+              placeholder="Ej. tecnico1 o recepcion1"
               className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
             />
           </div>
@@ -465,14 +512,14 @@ export const UsersPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[#94A3B8] font-semibold mb-1">Nombre</label>
               <input
                 type="text"
                 value={firstName}
                 onChange={e => setFirstName(e.target.value)}
-                placeholder="Carlos"
+                placeholder="Nombre"
                 className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
               />
             </div>
@@ -482,7 +529,7 @@ export const UsersPage: React.FC = () => {
                 type="text"
                 value={lastName}
                 onChange={e => setLastName(e.target.value)}
-                placeholder="Justiniano"
+                placeholder="Apellido"
                 className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
               />
             </div>

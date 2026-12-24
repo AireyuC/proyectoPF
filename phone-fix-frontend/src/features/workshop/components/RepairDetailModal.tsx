@@ -489,7 +489,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+        className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4"
         onClick={(e) => {
           if (e.target === e.currentTarget && !isAddPartOpen && !isQuickAccessoryOpen && !isAbandonModalOpen) {
             onClose();
@@ -497,7 +497,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
         }}
       >
         <div
-          className="w-full max-w-6xl h-[92vh] sm:h-[88vh] max-h-[820px] bg-[#0D121F] border border-[#1E293B] rounded-2xl flex flex-col overflow-hidden shadow-2xl"
+          className="w-full max-w-6xl h-[100dvh] sm:h-[88dvh] sm:max-h-[820px] bg-[#0D121F] border-0 sm:border border-[#1E293B] rounded-none sm:rounded-2xl flex flex-col overflow-hidden shadow-2xl"
           onClick={(e) => e.stopPropagation()}
         >
         {/* 1. CABECERA FIJA DE 1 SOLA LÍNEA (CERO DUPLICACIÓN) */}
@@ -584,7 +584,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
 
           <main className="flex flex-col flex-1 min-h-0 bg-[#0D121F] overflow-hidden">
             {/* Tabs de línea simples */}
-            <div className="px-5 border-b border-[#1E293B] flex items-center gap-1 shrink-0 overflow-x-auto">
+            <div className="px-3 sm:px-5 border-b border-[#1E293B] flex items-center gap-1 shrink-0 overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setActiveTab('GENERAL')}

@@ -249,8 +249,72 @@ export const InventoryPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Tabla de Productos */}
-      <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl overflow-hidden">
+      {/* Lista Móvil en Tarjetas (< md) + Tabla Escritorio (>= md) */}
+      <div className="md:hidden space-y-2.5">
+        {products.length === 0 ? (
+          <div className="p-8 text-center text-xs text-[#64748B] bg-[#0D121F] border border-[#1E293B] rounded-2xl">
+            No se encontraron productos en el inventario.
+          </div>
+        ) : (
+          products.map((p: any) => (
+            <div key={p.id} className="bg-[#0D121F] border border-[#1E293B] rounded-2xl p-3.5 space-y-2 text-xs">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <h4 className="font-bold text-white leading-snug">{p.name}</h4>
+                  <p className="text-[11px] text-[#94A3B8]">
+                    {p.category}{p.location ? ` · ${p.location}` : ''}
+                  </p>
+                </div>
+                {p.isStockManaged ? (
+                  <span className={`px-2 py-0.5 rounded text-[11px] font-bold shrink-0 ${
+                    p.isLowStock ? 'bg-red-500/15 text-red-400' : 'bg-[#10B981]/15 text-[#10B981]'
+                  }`}>
+                    {p.stock} un.
+                  </span>
+                ) : (
+                  <span className="text-[10px] text-[#64748B] shrink-0">Bypass</span>
+                )}
+              </div>
+              <div className="flex items-center justify-between pt-2 border-t border-[#1E293B]/60">
+                <div className="flex items-center gap-3">
+                  <div>
+                    <span className="text-[9px] uppercase text-[#64748B] block">Venta</span>
+                    <strong className="font-mono text-[#00E5FF] text-sm">{formatMoney(p.salePrice)}</strong>
+                  </div>
+                  <Can permission="inventario.costos.ver">
+                    <div>
+                      <span className="text-[9px] uppercase text-[#64748B] block">Costo</span>
+                      <span className="font-mono text-[#94A3B8]">{formatMoney(p.costPrice)}</span>
+                    </div>
+                  </Can>
+                </div>
+                <div className="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(p)}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#131926] border border-[#1E293B] text-[#94A3B8] hover:text-[#00E5FF] flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                  >
+                    <Edit3 size={13} /> Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAdjustingProduct(p);
+                      setStockDelta(0);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#131926] border border-[#1E293B] text-[#94A3B8] hover:text-[#00E5FF] flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
+                  >
+                    <ArrowUpDown size={13} /> Stock
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Tabla de Productos (Escritorio) */}
+      <div className="hidden md:block bg-[#0D121F] border border-[#1E293B] rounded-2xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-[#131926] text-[#94A3B8] border-b border-[#1E293B] text-[10px] uppercase tracking-wider">
@@ -355,7 +419,7 @@ export const InventoryPage: React.FC = () => {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-[#94A3B8] font-semibold mb-1">Categoría</label>
               <select

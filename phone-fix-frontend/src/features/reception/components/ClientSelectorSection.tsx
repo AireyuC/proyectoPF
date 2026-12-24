@@ -158,7 +158,7 @@ export const ClientSelectorSection: React.FC<ClientSelectorSectionProps> = ({
               type="text"
               value={newName}
               onChange={(e) => setNewName(toTitleCase(e.target.value))}
-              placeholder="Ej. Juan Carlos Méndez"
+              placeholder="Nombre y apellidos del cliente"
               className="w-full px-3 py-2 bg-[#080B11] border border-[#1E293B] focus:border-[#00E5FF] rounded-xl text-white placeholder-[#64748B] outline-none"
             />
           </div>

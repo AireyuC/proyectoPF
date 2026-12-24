@@ -216,8 +216,8 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-md">
-      <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl md:rounded-3xl shadow-2xl w-full max-w-lg max-h-[92vh] flex flex-col overflow-hidden glow-cyan-subtle">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md">
+      <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl md:rounded-3xl shadow-2xl w-full max-w-lg max-h-[94dvh] flex flex-col overflow-hidden glow-cyan-subtle">
         
         {/* Header */}
         <div className="bg-[#0A0E18] px-5 py-4 border-b border-[#1E293B] flex justify-between items-center shrink-0">
@@ -578,7 +578,7 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
           )}
 
           {/* Costo vs Precio */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1.5">
               <label className="text-[#94A3B8] font-semibold">
                 Costo Compra / Caseta (Bs.) {sourceType === 'EXTERNAL' && !isFreeWarrantySwap && <span className="text-amber-400">*</span>}
