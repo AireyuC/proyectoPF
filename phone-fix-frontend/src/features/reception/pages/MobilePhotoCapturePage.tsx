@@ -7,7 +7,7 @@ import {
   UPLOAD_SESSION_PHOTO,
   FINISH_PHOTO_UPLOAD_SESSION
 } from '../../../api/graphql';
-import { compressImageToWebP } from '../../../utils/imageCompression';
+import { compressImageToWebP, isHeicDataUrl, isHeicFile } from '../../../utils/imageCompression';
 import { normalizeMediaUrl } from '../../../utils/network';
 import {
   Camera,
@@ -142,8 +142,11 @@ export const MobilePhotoCapturePage: React.FC = () => {
 
     try {
       // Comprimir a WebP ~1600px (q=0.78) para carga veloz y ahorro de espacio en VPS
+      // Si es HEIC/HEIF en Android/PC, se envía al backend para conversión con pillow-heif
       const compressedBase64 = await compressImageToWebP(file, 1600, 0.78);
-      setPreviewImage(compressedBase64);
+      if (!isHeicFile(file) && !isHeicDataUrl(compressedBase64)) {
+        setPreviewImage(compressedBase64);
+      }
 
       try {
         await uploadSessionPhoto({
@@ -499,7 +502,7 @@ export const MobilePhotoCapturePage: React.FC = () => {
           <input
             ref={cameraInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,.heic,.heif"
             capture="environment"
             className="hidden"
             onChange={handleFileChange}
@@ -507,7 +510,7 @@ export const MobilePhotoCapturePage: React.FC = () => {
           <input
             ref={galleryInputRef}
             type="file"
-            accept="image/*"
+            accept="image/*,.heic,.heif"
             className="hidden"
             onChange={handleFileChange}
           />

@@ -590,7 +590,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.heic,.heif"
         className="hidden"
         onChange={handleDesktopFileSelected}
       />
@@ -599,7 +599,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
       <input
         ref={mobileCameraInputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.heic,.heif"
         capture="environment"
         className="hidden"
         onChange={handleDesktopFileSelected}
@@ -609,7 +609,7 @@ export const DevicePhotoInspection: React.FC<DevicePhotoInspectionProps> = ({
       <input
         ref={mobileGalleryInputRef}
         type="file"
-        accept="image/*"
+        accept="image/*,.heic,.heif"
         className="hidden"
         onChange={handleDesktopFileSelected}
       />

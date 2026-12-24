@@ -16,9 +16,33 @@ export function exportCanvasToCompressedDataUrl(
 }
 
 /**
- * Comprime una imagen en el navegador usando Canvas y la convierte a WebP (o JPEG en iOS)
+ * Detecta si un archivo o DataURL corresponde a formato HEIC / HEIF
+ * (Samsung Galaxy S23/S24/S25, iPhone en modo Alta Eficiencia).
+ */
+export function isHeicFile(file: File): boolean {
+  const mime = (file.type || "").toLowerCase();
+  const name = (file.name || "").toLowerCase();
+  return (
+    mime.includes("heic") ||
+    mime.includes("heif") ||
+    name.endsWith(".heic") ||
+    name.endsWith(".heif")
+  );
+}
+
+export function isHeicDataUrl(dataUrl: string): boolean {
+  const head = (dataUrl || "").slice(0, 40).toLowerCase();
+  return head.includes("image/heic") || head.includes("image/heif") || head.includes("application/octet-stream");
+}
+
+/**
+ * Comprime una imagen en el navegador usando Canvas y la convierte a WebP (o JPEG en iOS).
  * Redimensiona a un máximo de 1600px manteniendo proporción original (~120-180KB por foto)
  * preservando nitidez pericial y cuidando el espacio del VPS (< 100 GB).
+ *
+ * Para archivos HEIC/HEIF en navegadores que no pueden decodificarlos en <img>/<canvas>
+ * (como Chrome en Android / Samsung S23 Ultra o navegadores de PC), devuelve el DataURL
+ * original para que el backend (Pillow + pillow-heif) realice la conversión a WebP.
  */
 export async function compressImageToWebP(
   file: File,
@@ -31,8 +55,19 @@ export async function compressImageToWebP(
     reader.onerror = () => reject(new Error("Error al leer el archivo de imagen"));
 
     reader.onload = () => {
+      const dataUrl = reader.result as string;
+      const heic = isHeicFile(file);
+
       const img = new Image();
-      img.onerror = () => reject(new Error("Error al procesar la imagen"));
+      img.onerror = () => {
+        // Fallback seguro: si el navegador no soporta decodificar HEIC/HEIF (o formato de galería móvil),
+        // enviamos el archivo al backend para que pillow-heif lo convierta a WebP sin fallar en el celular.
+        if (heic || file.size <= 22 * 1024 * 1024) {
+          resolve(dataUrl);
+          return;
+        }
+        reject(new Error("Error al procesar la imagen (formato no soportado o archivo demasiado pesado)"));
+      };
       img.onload = () => {
         let width = img.width;
         let height = img.height;
@@ -54,7 +89,7 @@ export async function compressImageToWebP(
 
         const ctx = canvas.getContext("2d");
         if (!ctx) {
-          reject(new Error("No se pudo obtener el contexto 2D del canvas"));
+          resolve(dataUrl);
           return;
         }
 
@@ -66,7 +101,7 @@ export async function compressImageToWebP(
         resolve(exportCanvasToCompressedDataUrl(canvas, quality));
       };
 
-      img.src = reader.result as string;
+      img.src = dataUrl;
     };
 
     reader.readAsDataURL(file);

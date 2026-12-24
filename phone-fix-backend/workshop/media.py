@@ -5,6 +5,11 @@ from urllib.parse import urlsplit, urlunsplit
 import socket
 import boto3
 from PIL import Image as PILImage, ImageOps
+try:
+    import pillow_heif
+    pillow_heif.register_heif_opener()
+except ImportError:
+    pass
 from .invoices import get_s3_client, ensure_bucket_exists, get_public_url
 
 def optimize_image_to_webp_bytes(raw_bytes: bytes, max_dim: int = 1600, quality: int = 78) -> bytes:
