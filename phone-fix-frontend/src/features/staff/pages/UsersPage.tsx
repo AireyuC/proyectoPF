@@ -21,6 +21,7 @@ import {
   CREATE_ROLE 
 } from '../../../api/graphql';
 import { Modal } from '../../../components/common/Modal';
+import { OfficialSignatureCard } from '../../signatures/components/OfficialSignatureCard';
 
 export const UsersPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'USERS' | 'ROLES'>('USERS');
@@ -213,6 +214,9 @@ export const UsersPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Firma Oficial Única del Taller (Recibos PDF) y Acceso a Pantalla Mostrador */}
+      <OfficialSignatureCard />
 
       {/* Selector de Pestañas */}
       <div className="flex gap-4 border-b border-[#1E293B] text-xs font-bold">

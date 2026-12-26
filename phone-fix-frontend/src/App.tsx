@@ -17,6 +17,8 @@ import { DebtsPage } from './features/workshop/pages/DebtsPage';
 import { AccountingLedgerPage } from './features/sales/pages/AccountingLedgerPage';
 import { ReportsPage } from './features/reports/pages/ReportsPage';
 import { MobilePhotoCapturePage } from './features/reception/pages/MobilePhotoCapturePage';
+import { RemoteSignaturePage } from './features/signatures/pages/RemoteSignaturePage';
+import { SignatureKioskPage } from './features/signatures/pages/SignatureKioskPage';
 
 function App() {
   return (
@@ -28,6 +30,10 @@ function App() {
         {/* Captura Remota de Fotos de Dispositivo vía QR Móvil (Pública con Token Temporal - Sin requerir Login) */}
         <Route path="/captura-movil/:token" element={<MobilePhotoCapturePage />} />
         <Route path="/camera-session/:token" element={<MobilePhotoCapturePage />} />
+
+        {/* Firma Digital Remota vía QR (/firma/:token) y Pantalla Dedicada de Mostrador (/firma-mostrador) */}
+        <Route path="/firma/:token" element={<RemoteSignaturePage />} />
+        <Route path="/firma-mostrador" element={<SignatureKioskPage />} />
 
         {/* Todas las rutas del Dashboard están protegidas por sesión */}
         <Route path="/" element={<ProtectedRoute />}>

@@ -7,13 +7,14 @@ from datetime import datetime, date, timedelta
 from django.utils import timezone
 from django.db import transaction
 from django.db.models import Q
-from .models import Supplier, Device, RepairOrder, RepairPartItem, DevicePhoto, PhotoUploadSession
+from .models import Supplier, Device, RepairOrder, RepairPartItem, DevicePhoto, PhotoUploadSession, WorkshopSetting
 from clients.models import Client
 from inventory.models import Product
 from core.auth_graphql import get_user_from_jwt, require_auth
 from sales.models import assert_cash_session_open
 from .invoices import generate_repair_invoice_pdf, get_public_url
 from .media import upload_base64_photo, delete_s3_photo
+from .signatures import upload_signature_base64
 from .cleanup import discard_single_session, cleanup_orphaned_sessions
 
 @strawberry.type
@@ -307,6 +308,9 @@ class RepairOrderType:
     invoice_number: Optional[str]
     invoice_pdf_url: Optional[str]
     invoice_generated_at: Optional[str]
+    client_signature_url: Optional[str]
+    client_signed_at: Optional[str]
+    signature_token: Optional[str]
     received_by_name: Optional[str]
     diagnosed_by_name: Optional[str]
     repaired_by_name: Optional[str]
@@ -401,6 +405,9 @@ class RepairOrderType:
             invoice_number=o.invoice_number,
             invoice_pdf_url=get_public_url(o.invoice_pdf_key) if o.invoice_pdf_key else None,
             invoice_generated_at=o.invoice_generated_at.isoformat() if o.invoice_generated_at else None,
+            client_signature_url=get_public_url(o.client_signature_s3_key) if getattr(o, 'client_signature_s3_key', None) else None,
+            client_signed_at=o.client_signed_at.isoformat() if getattr(o, 'client_signed_at', None) else None,
+            signature_token=getattr(o, 'signature_token', None),
             received_by_name=o.received_by.username if getattr(o, 'received_by', None) else None,
             diagnosed_by_name=o.diagnosed_by.username if getattr(o, 'diagnosed_by', None) else None,
             repaired_by_name=o.repaired_by.username if getattr(o, 'repaired_by', None) else None,
@@ -408,6 +415,49 @@ class RepairOrderType:
             parts=[RepairPartItemType.from_model(p) for p in o.parts.all()],
             photos=[DevicePhotoType.from_model(p) for p in o.device.photos.all().order_by('created_at')] if o.device else []
         )
+
+@strawberry.type
+class OfficialSignatureType:
+    has_signature: bool
+    signature_url: Optional[str]
+    signer_name: str
+    updated_at: Optional[str]
+
+
+@strawberry.type
+class SignatureRequestType:
+    ticket_number: str
+    token: str
+    client_name: str
+    device_label: str
+    work_summary: str
+    estimated_total: float
+    total_collected: float
+    remaining_balance: float
+    warranty_display: str
+    is_signed: bool
+    signed_at: Optional[str]
+    client_signature_url: Optional[str]
+    invoice_pdf_url: Optional[str]
+
+    @classmethod
+    def from_order(cls, o: RepairOrder) -> "SignatureRequestType":
+        return cls(
+            ticket_number=o.ticket_number,
+            token=o.signature_token or "",
+            client_name=o.client.full_name if o.client else "Cliente",
+            device_label=f"{o.device.brand} {o.device.model}".strip() if o.device else "Dispositivo",
+            work_summary=(o.authorized_work or o.technician_notes or o.issue_description or "Servicio técnico")[:180],
+            estimated_total=float(o.estimated_total or 0),
+            total_collected=float(o.total_collected or 0),
+            remaining_balance=float(o.remaining_balance or 0),
+            warranty_display=o.get_warranty_display(),
+            is_signed=bool(o.client_signature_s3_key),
+            signed_at=o.client_signed_at.isoformat() if o.client_signed_at else None,
+            client_signature_url=get_public_url(o.client_signature_s3_key) if o.client_signature_s3_key else None,
+            invoice_pdf_url=get_public_url(o.invoice_pdf_key) if o.invoice_pdf_key else None,
+        )
+
 
 @strawberry.input
 class CreateQuickServiceInput:
@@ -629,6 +679,49 @@ class WorkshopQuery:
         if not session:
             return None
         return PhotoUploadSessionType.from_model(session)
+
+    @strawberry.field
+    def official_workshop_signature(self, info: strawberry.Info) -> OfficialSignatureType:
+        """Retorna la firma oficial única del taller (Admin/Técnico) para los recibos."""
+        require_auth(info)
+        ws = WorkshopSetting.get_solo()
+        return OfficialSignatureType(
+            has_signature=bool(ws.official_signature_s3_key),
+            signature_url=get_public_url(ws.official_signature_s3_key) if ws.official_signature_s3_key else None,
+            signer_name=ws.official_signer_name or "Firma del Técnico",
+            updated_at=ws.official_signature_updated_at.isoformat() if ws.official_signature_updated_at else None,
+        )
+
+    @strawberry.field
+    def signature_request_by_token(self, token: str) -> Optional[SignatureRequestType]:
+        """Consulta pública (sin login) para pantalla de firma remota vía QR (/firma/:token)."""
+        clean = (token or "").strip()
+        if not clean:
+            return None
+        order = RepairOrder.objects.select_related('client', 'device').filter(signature_token=clean).first()
+        if not order:
+            return None
+        return SignatureRequestType.from_order(order)
+
+    @strawberry.field
+    def active_kiosk_signature_request(self) -> Optional[SignatureRequestType]:
+        """Consulta para la tablet/pantalla dedicada de mostrador (/firma-mostrador)."""
+        ws = WorkshopSetting.get_solo()
+        if not ws.active_kiosk_order_id or not ws.active_kiosk_pushed_at:
+            return None
+        # Expira automáticamente después de 15 minutos sin usarse
+        if timezone.now() - ws.active_kiosk_pushed_at > timedelta(minutes=15):
+            ws.active_kiosk_order = None
+            ws.active_kiosk_pushed_at = None
+            ws.save(update_fields=['active_kiosk_order', 'active_kiosk_pushed_at'])
+            return None
+        order = RepairOrder.objects.select_related('client', 'device').filter(id=ws.active_kiosk_order_id).first()
+        if not order:
+            return None
+        if not order.signature_token:
+            order.signature_token = uuid.uuid4().hex
+            order.save(update_fields=['signature_token'])
+        return SignatureRequestType.from_order(order)
 
     @strawberry.field
     def device_brand_presets(self, info: strawberry.Info) -> List[BrandPresetType]:
@@ -1832,3 +1925,191 @@ class WorkshopMutation:
             'client', 'device', 'supplier', 'parent_order', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
         ).prefetch_related('parts', 'parent_order__parts', 'parent_order__parts__supplier', 'device__photos').get(id=order.id)
         return RepairOrderType.from_model(order)
+
+    # =========================================================================
+    # FIRMAS DIGITALES (OFICIAL ÚNICA DEL TALLER + FIRMA CLIENTE EN ENTREGA)
+    # =========================================================================
+    @strawberry.mutation
+    def save_official_workshop_signature(
+        self,
+        info: strawberry.Info,
+        image_base64: str,
+        signer_name: Optional[str] = None,
+    ) -> OfficialSignatureType:
+        """Guarda o actualiza la firma oficial única del taller (solo Administrador)."""
+        user = require_auth(info)
+        if not (user.is_admin() or user.has_perm_code("seguridad.usuarios.ver")):
+            raise PermissionError("Solo el Administrador puede configurar la firma oficial del taller.")
+
+        s3_key = "signatures/official_workshop_signature.png"
+        _, public_url = upload_signature_base64(image_base64, s3_key)
+        now = timezone.now()
+
+        ws = WorkshopSetting.get_solo()
+        ws.official_signature_s3_key = s3_key
+        ws.official_signature_updated_at = now
+        if signer_name is not None and signer_name.strip():
+            ws.official_signer_name = signer_name.strip()[:120]
+        ws.save()
+
+        return OfficialSignatureType(
+            has_signature=True,
+            signature_url=public_url,
+            signer_name=ws.official_signer_name or "Firma del Técnico",
+            updated_at=now.isoformat(),
+        )
+
+    @strawberry.mutation
+    def delete_official_workshop_signature(self, info: strawberry.Info) -> OfficialSignatureType:
+        """Elimina físicamente la firma oficial del taller de MinIO (solo Administrador)."""
+        user = require_auth(info)
+        if not (user.is_admin() or user.has_perm_code("seguridad.usuarios.ver")):
+            raise PermissionError("Solo el Administrador puede eliminar la firma oficial del taller.")
+
+        ws = WorkshopSetting.get_solo()
+        if ws.official_signature_s3_key:
+            delete_s3_photo(ws.official_signature_s3_key)
+        ws.official_signature_s3_key = None
+        ws.official_signature_updated_at = None
+        ws.save(update_fields=['official_signature_s3_key', 'official_signature_updated_at'])
+
+        return OfficialSignatureType(
+            has_signature=False,
+            signature_url=None,
+            signer_name=ws.official_signer_name or "Firma del Técnico",
+            updated_at=None,
+        )
+
+    @strawberry.mutation
+    def create_order_signature_token(
+        self,
+        info: strawberry.Info,
+        ticket_number: str,
+        force_new: bool = False,
+    ) -> SignatureRequestType:
+        """Genera (o rota si force_new=True) el token de firma remota para mostrar QR desde Entrega y Cobro."""
+        require_auth(info)
+        order = RepairOrder.objects.select_related('client', 'device').get(ticket_number=ticket_number)
+        if force_new or not order.signature_token:
+            order.signature_token = uuid.uuid4().hex
+            order.save(update_fields=['signature_token'])
+        return SignatureRequestType.from_order(order)
+
+    @strawberry.mutation
+    def clear_order_client_signature(self, info: strawberry.Info, ticket_number: str) -> RepairOrderType:
+        """Elimina físicamente la firma anterior del cliente, invalida el QR previo y regenera el Recibo PDF."""
+        require_auth(info)
+        order = RepairOrder.objects.select_related(
+            'client', 'device', 'supplier', 'parent_order', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts', 'device__photos').get(ticket_number=ticket_number)
+
+        if order.client_signature_s3_key:
+            delete_s3_photo(order.client_signature_s3_key)
+
+        order.client_signature_s3_key = None
+        order.client_signed_at = None
+        order.signature_token = uuid.uuid4().hex  # Invalida cualquier enlace/QR anterior
+        order.save(update_fields=['client_signature_s3_key', 'client_signed_at', 'signature_token'])
+
+        try:
+            generate_repair_invoice_pdf(order)
+            order.refresh_from_db()
+        except Exception as e:
+            print(f"Aviso regenerando PDF tras quitar firma cliente ({order.ticket_number}): {e}")
+
+        return RepairOrderType.from_model(order)
+
+    @strawberry.mutation
+    def push_order_to_signature_kiosk(self, info: strawberry.Info, ticket_number: str) -> SignatureRequestType:
+        """Envía una orden a la pantalla dedicada de firma en mostrador (/firma-mostrador)."""
+        require_auth(info)
+        order = RepairOrder.objects.select_related('client', 'device').get(ticket_number=ticket_number)
+        if not order.signature_token:
+            order.signature_token = uuid.uuid4().hex
+            order.save(update_fields=['signature_token'])
+        ws = WorkshopSetting.get_solo()
+        ws.active_kiosk_order = order
+        ws.active_kiosk_pushed_at = timezone.now()
+        ws.save(update_fields=['active_kiosk_order', 'active_kiosk_pushed_at'])
+        return SignatureRequestType.from_order(order)
+
+    @strawberry.mutation
+    def clear_signature_kiosk(self, info: strawberry.Info) -> bool:
+        """Limpia la orden activa en la pantalla dedicada de firma en mostrador."""
+        require_auth(info)
+        ws = WorkshopSetting.get_solo()
+        ws.active_kiosk_order = None
+        ws.active_kiosk_pushed_at = None
+        ws.save(update_fields=['active_kiosk_order', 'active_kiosk_pushed_at'])
+        return True
+
+    @strawberry.mutation
+    def save_order_client_signature(
+        self,
+        info: strawberry.Info,
+        ticket_number: str,
+        image_base64: str,
+    ) -> RepairOrderType:
+        """Guarda la firma digital del cliente desde la misma pantalla y regenera el Recibo PDF."""
+        require_auth(info)
+        order = RepairOrder.objects.select_related(
+            'client', 'device', 'supplier', 'parent_order', 'received_by', 'diagnosed_by', 'repaired_by', 'delivered_by'
+        ).prefetch_related('parts', 'device__photos').get(ticket_number=ticket_number)
+
+        s3_key = f"signatures/orders/{order.ticket_number}_client.png"
+        upload_signature_base64(image_base64, s3_key)
+        order.client_signature_s3_key = s3_key
+        order.client_signed_at = timezone.now()
+        order.save(update_fields=['client_signature_s3_key', 'client_signed_at'])
+
+        # Limpiar kiosco si esta orden era la activa
+        ws = WorkshopSetting.get_solo()
+        if ws.active_kiosk_order_id == order.id:
+            ws.active_kiosk_order = None
+            ws.active_kiosk_pushed_at = None
+            ws.save(update_fields=['active_kiosk_order', 'active_kiosk_pushed_at'])
+
+        # Regenerar Recibo PDF automáticamente con ambas firmas incrustadas
+        try:
+            generate_repair_invoice_pdf(order)
+            order.refresh_from_db()
+        except Exception as e:
+            print(f"Aviso regenerando PDF tras firma cliente ({order.ticket_number}): {e}")
+
+        return RepairOrderType.from_model(order)
+
+    @strawberry.mutation
+    def submit_remote_client_signature(
+        self,
+        token: str,
+        image_base64: str,
+    ) -> SignatureRequestType:
+        """Mutación pública (sin login) usada por /firma/:token y /firma-mostrador para firmar."""
+        clean = (token or "").strip()
+        if not clean:
+            raise ValueError("Token de firma no válido.")
+        order = RepairOrder.objects.select_related('client', 'device').prefetch_related('parts').filter(
+            signature_token=clean
+        ).first()
+        if not order:
+            raise ValueError("Enlace de firma expirado o no encontrado.")
+
+        s3_key = f"signatures/orders/{order.ticket_number}_client.png"
+        upload_signature_base64(image_base64, s3_key)
+        order.client_signature_s3_key = s3_key
+        order.client_signed_at = timezone.now()
+        order.save(update_fields=['client_signature_s3_key', 'client_signed_at'])
+
+        ws = WorkshopSetting.get_solo()
+        if ws.active_kiosk_order_id == order.id:
+            ws.active_kiosk_order = None
+            ws.active_kiosk_pushed_at = None
+            ws.save(update_fields=['active_kiosk_order', 'active_kiosk_pushed_at'])
+
+        try:
+            generate_repair_invoice_pdf(order)
+            order.refresh_from_db()
+        except Exception as e:
+            print(f"Aviso regenerando PDF tras firma remota ({order.ticket_number}): {e}")
+
+        return SignatureRequestType.from_order(order)

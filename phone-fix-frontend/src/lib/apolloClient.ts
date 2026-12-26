@@ -32,7 +32,8 @@ const customFetch: typeof fetch = async (input, init) => {
     typeof window !== 'undefined' &&
     !window.location.pathname.startsWith('/login') &&
     !window.location.pathname.startsWith('/captura-movil') &&
-    !window.location.pathname.startsWith('/camera-session')
+    !window.location.pathname.startsWith('/camera-session') &&
+    !window.location.pathname.startsWith('/firma')
   ) {
     try {
       const cloned = response.clone();

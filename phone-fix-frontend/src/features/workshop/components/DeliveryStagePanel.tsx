@@ -11,6 +11,8 @@ import {
 } from 'lucide-react';
 import { formatMoney } from '../../../utils/format';
 import { normalizeMediaUrl } from '../../../utils/network';
+import { WhatsAppActionButton } from '../../../components/common/WhatsAppActionButton';
+import { ClientSignatureSection } from '../../signatures/components/ClientSignatureSection';
 
 export type DeliveryPaymentChannel = 'EFECTIVO' | 'QR' | 'AMBOS' | null;
 
@@ -51,6 +53,7 @@ interface DeliveryStagePanelProps {
   onRemovePart: (part: any) => void;
   onDeliver: (isFixed: boolean) => void;
   onRefund: () => void;
+  onRefresh?: () => void;
   onClose: () => void;
 }
 
@@ -91,6 +94,7 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
   onRemovePart,
   onDeliver,
   onRefund,
+  onRefresh,
   onClose,
 }) => {
   const defaultMode =
@@ -136,16 +140,27 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             {order.invoicePdfUrl && (
-              <a
-                href={normalizeMediaUrl(order.invoicePdfUrl)}
-                target="_blank"
-                rel="noreferrer"
-                className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-bold text-[11px] flex items-center gap-1.5 transition"
-              >
-                <Printer size={13} /> Ver PDF
-              </a>
+              <>
+                <a
+                  href={normalizeMediaUrl(order.invoicePdfUrl)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-bold text-[11px] flex items-center gap-1.5 transition"
+                >
+                  <Printer size={13} /> Ver / Imprimir PDF
+                </a>
+                <WhatsAppActionButton
+                  phonePrimary={order.clientPhone}
+                  phoneReference={order.clientPhoneReference}
+                  message={`Hola ${order.clientName}, te enviamos tu Recibo Digital de PhoneFix (Orden #${order.ticketNumber} - ${order.device?.brand} ${order.device?.model}):\n${normalizeMediaUrl(order.invoicePdfUrl)}`}
+                  label="Enviar Recibo"
+                  iconSize={13}
+                  className="px-3 py-1.5 rounded-xl bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/35 text-[#10B981] font-bold text-[11px] flex items-center gap-1.5 transition cursor-pointer"
+                  title="Enviar enlace del Recibo PDF por WhatsApp"
+                />
+              </>
             )}
             {!isOrderClosed && (
               <button
@@ -160,6 +175,9 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
             )}
           </div>
         </div>
+
+        {/* FIRMA DIGITAL DEL CLIENTE (EN PANTALLA, QR OTRO DISPOSITIVO O PANTALLA MOSTRADOR) */}
+        <ClientSignatureSection order={order} onSigned={onRefresh} />
 
         {/* MODO SOLO LECTURA: ORDEN YA CERRADA */}
         {isOrderClosed ? (

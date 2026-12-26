@@ -223,6 +223,9 @@ export const GET_REPAIR_ORDERS = gql`
       invoicePdfKey
       invoicePdfUrl
       invoiceGeneratedAt
+      clientSignatureUrl
+      clientSignedAt
+      signatureToken
       receivedByName
       diagnosedByName
       repairedByName
@@ -327,6 +330,9 @@ export const GET_REPAIR_ORDER = gql`
       invoicePdfKey
       invoicePdfUrl
       invoiceGeneratedAt
+      clientSignatureUrl
+      clientSignedAt
+      signatureToken
       receivedByName
       diagnosedByName
       repairedByName
@@ -1280,6 +1286,153 @@ export const RESOLVE_WARRANTY_CLAIM = gql`
       technicianNotes
       authorizedWork
       deliveryPromiseDate
+    }
+  }
+`;
+
+// ==========================================
+// FIRMAS DIGITALES (TALLER OFICIAL + CLIENTE)
+// ==========================================
+export const GET_OFFICIAL_WORKSHOP_SIGNATURE = gql`
+  query GetOfficialWorkshopSignature {
+    officialWorkshopSignature {
+      hasSignature
+      signatureUrl
+      signerName
+      updatedAt
+    }
+  }
+`;
+
+export const SAVE_OFFICIAL_WORKSHOP_SIGNATURE = gql`
+  mutation SaveOfficialWorkshopSignature($imageBase64: String!, $signerName: String) {
+    saveOfficialWorkshopSignature(imageBase64: $imageBase64, signerName: $signerName) {
+      hasSignature
+      signatureUrl
+      signerName
+      updatedAt
+    }
+  }
+`;
+
+export const CREATE_ORDER_SIGNATURE_TOKEN = gql`
+  mutation CreateOrderSignatureToken($ticketNumber: String!, $forceNew: Boolean) {
+    createOrderSignatureToken(ticketNumber: $ticketNumber, forceNew: $forceNew) {
+      ticketNumber
+      token
+      isSigned
+      signedAt
+      clientSignatureUrl
+      invoicePdfUrl
+    }
+  }
+`;
+
+export const CLEAR_ORDER_CLIENT_SIGNATURE = gql`
+  mutation ClearOrderClientSignature($ticketNumber: String!) {
+    clearOrderClientSignature(ticketNumber: $ticketNumber) {
+      id
+      ticketNumber
+      clientSignatureUrl
+      clientSignedAt
+      signatureToken
+      invoicePdfUrl
+      invoiceNumber
+      invoiceGeneratedAt
+    }
+  }
+`;
+
+export const DELETE_OFFICIAL_WORKSHOP_SIGNATURE = gql`
+  mutation DeleteOfficialWorkshopSignature {
+    deleteOfficialWorkshopSignature {
+      hasSignature
+      signatureUrl
+      signerName
+      updatedAt
+    }
+  }
+`;
+
+export const PUSH_ORDER_TO_SIGNATURE_KIOSK = gql`
+  mutation PushOrderToSignatureKiosk($ticketNumber: String!) {
+    pushOrderToSignatureKiosk(ticketNumber: $ticketNumber) {
+      ticketNumber
+      token
+      isSigned
+    }
+  }
+`;
+
+export const CLEAR_SIGNATURE_KIOSK = gql`
+  mutation ClearSignatureKiosk {
+    clearSignatureKiosk
+  }
+`;
+
+export const SAVE_ORDER_CLIENT_SIGNATURE = gql`
+  mutation SaveOrderClientSignature($ticketNumber: String!, $imageBase64: String!) {
+    saveOrderClientSignature(ticketNumber: $ticketNumber, imageBase64: $imageBase64) {
+      id
+      ticketNumber
+      clientSignatureUrl
+      clientSignedAt
+      invoicePdfUrl
+      invoiceNumber
+      invoiceGeneratedAt
+    }
+  }
+`;
+
+export const GET_SIGNATURE_REQUEST_BY_TOKEN = gql`
+  query GetSignatureRequestByToken($token: String!) {
+    signatureRequestByToken(token: $token) {
+      ticketNumber
+      token
+      clientName
+      deviceLabel
+      workSummary
+      estimatedTotal
+      totalCollected
+      remainingBalance
+      warrantyDisplay
+      isSigned
+      signedAt
+      clientSignatureUrl
+      invoicePdfUrl
+    }
+  }
+`;
+
+export const GET_ACTIVE_KIOSK_SIGNATURE_REQUEST = gql`
+  query GetActiveKioskSignatureRequest {
+    activeKioskSignatureRequest {
+      ticketNumber
+      token
+      clientName
+      deviceLabel
+      workSummary
+      estimatedTotal
+      totalCollected
+      remainingBalance
+      warrantyDisplay
+      isSigned
+      signedAt
+      clientSignatureUrl
+      invoicePdfUrl
+    }
+  }
+`;
+
+export const SUBMIT_REMOTE_CLIENT_SIGNATURE = gql`
+  mutation SubmitRemoteClientSignature($token: String!, $imageBase64: String!) {
+    submitRemoteClientSignature(token: $token, imageBase64: $imageBase64) {
+      ticketNumber
+      token
+      isSigned
+      signedAt
+      clientSignatureUrl
+      invoicePdfUrl
     }
   }
 `;

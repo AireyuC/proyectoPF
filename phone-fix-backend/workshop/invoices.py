@@ -846,16 +846,50 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
         Paragraph(f"<b>OBSERVACIONES:</b> {del_obs_txt}", ParagraphStyle('DObs', parent=field_st, fontSize=7.3, leading=9)),
     ]
 
+    def _build_sig_image(s3_key, max_w=104.0, max_h=24.0):
+        if not s3_key:
+            return None
+        try:
+            from .signatures import download_signature_bytes
+            from PIL import Image as PILImg
+            raw = download_signature_bytes(s3_key)
+            if not raw:
+                return None
+            with PILImg.open(io.BytesIO(raw)) as pil_im:
+                pw, ph = pil_im.size
+            if pw <= 0 or ph <= 0:
+                return None
+            scale = min(max_w / float(pw), max_h / float(ph))
+            img_el = Image(io.BytesIO(raw), width=pw * scale, height=ph * scale)
+            img_el.hAlign = 'CENTER'
+            return img_el
+        except Exception as e:
+            print(f"Aviso incrustando firma en PDF ({s3_key}): {e}")
+            return None
+
+    client_sig_el = _build_sig_image(getattr(order, 'client_signature_s3_key', None))
     col_sig_client = [
         Paragraph("RECIBÍ CONFORME:", sig_lbl_st),
-        Spacer(1, 24),
+        client_sig_el if client_sig_el else Spacer(1, 24),
         Paragraph("___________________________<br/><b>Firma del Cliente</b>", sig_lbl_st),
     ]
 
+    official_sig_key = None
+    official_signer_label = "Firma del Técnico"
+    try:
+        from .models import WorkshopSetting
+        ws = WorkshopSetting.get_solo()
+        official_sig_key = ws.official_signature_s3_key
+        if ws.official_signer_name and ws.official_signer_name.strip():
+            official_signer_label = escape(ws.official_signer_name.strip())
+    except Exception:
+        pass
+
+    tech_sig_el = _build_sig_image(official_sig_key)
     col_sig_tech = [
         Paragraph("ENTREGADO POR:", sig_lbl_st),
-        Spacer(1, 24),
-        Paragraph("___________________________<br/><b>Firma del Técnico</b>", sig_lbl_st),
+        tech_sig_el if tech_sig_el else Spacer(1, 24),
+        Paragraph(f"___________________________<br/><b>{official_signer_label}</b>", sig_lbl_st),
     ]
 
     delivery_bar = Table(

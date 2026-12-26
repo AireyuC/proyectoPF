@@ -154,6 +154,9 @@ class RepairOrder(models.Model):
     invoice_pdf_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Clave MinIO Recibo PDF")
     invoice_number = models.CharField(max_length=50, blank=True, null=True, verbose_name="Nº de Recibo / Orden")
     invoice_generated_at = models.DateTimeField(blank=True, null=True, verbose_name="Fecha de Generación de Recibo")
+    client_signature_s3_key = models.CharField(max_length=255, blank=True, null=True, verbose_name="Clave MinIO Firma Cliente")
+    client_signed_at = models.DateTimeField(blank=True, null=True, verbose_name="Fecha y Hora Firma Cliente")
+    signature_token = models.CharField(max_length=64, blank=True, null=True, db_index=True, verbose_name="Token Firma Remota")
 
     delivery_promise_date = models.DateField(blank=True, null=True, verbose_name="Fecha prometida de entrega")
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Fecha de Ingreso")
@@ -323,4 +326,40 @@ class DevicePhoto(models.Model):
     def __str__(self):
         dev = str(self.device) if self.device else f"Sesión {self.upload_session_id}"
         return f"Foto {self.side} - {dev}"
+
+
+class WorkshopSetting(models.Model):
+    """Configuración global única del taller (firma oficial única y terminal de firma en mostrador)"""
+    official_signature_s3_key = models.CharField(
+        max_length=255, blank=True, null=True, verbose_name="Clave MinIO Firma Oficial Taller"
+    )
+    official_signer_name = models.CharField(
+        max_length=120, blank=True, default="Firma del Técnico", verbose_name="Nombre / Etiqueta del Firmante"
+    )
+    official_signature_updated_at = models.DateTimeField(
+        blank=True, null=True, verbose_name="Actualización Firma Oficial"
+    )
+    active_kiosk_order = models.ForeignKey(
+        RepairOrder,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='kiosk_signature_requests',
+        verbose_name="Orden Activa en Pantalla de Firma Mostrador"
+    )
+    active_kiosk_pushed_at = models.DateTimeField(
+        blank=True, null=True, verbose_name="Hora Envío a Pantalla Mostrador"
+    )
+
+    class Meta:
+        verbose_name = "Configuración del Taller"
+        verbose_name_plural = "Configuración del Taller"
+
+    @classmethod
+    def get_solo(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+    def __str__(self):
+        return f"Configuración PhoneFix ({self.official_signer_name})"
 

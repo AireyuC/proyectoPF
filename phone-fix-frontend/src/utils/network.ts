@@ -31,3 +31,43 @@ export function normalizeMediaUrl(url?: string | null): string {
   }
   return url;
 }
+
+/**
+ * Determina si el navegador actual corre en entorno local (localhost / IP privada)
+ * o en un dominio público de producción (ej. https://phonefix-montero.duckdns.org).
+ */
+export function isLocalNetworkHost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const h = window.location.hostname;
+  return (
+    h === 'localhost' ||
+    h === '127.0.0.1' ||
+    h.startsWith('192.168.') ||
+    h.startsWith('10.') ||
+    h.startsWith('172.')
+  );
+}
+
+/**
+ * Construye una URL pública alcanzable desde un teléfono móvil (para QR de fotos o firmas).
+ * - En producción (dominio HTTPS): usa window.location.origin directamente.
+ * - En local (localhost): sustituye localhost por la IP LAN detectada o configurada.
+ */
+export function buildMobileReachableUrl(
+  path: string,
+  lanIp?: string | null
+): string {
+  if (typeof window === 'undefined') return path;
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  if (!isLocalNetworkHost()) {
+    return `${window.location.origin}${cleanPath}`;
+  }
+  const effectiveIp =
+    (lanIp || '').trim() ||
+    (window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1'
+      ? window.location.hostname
+      : '192.168.0.117');
+  const port = window.location.port ? `:${window.location.port}` : ':5173';
+  const proto = window.location.protocol || 'http:';
+  return `${proto}//${effectiveIp}${port}${cleanPath}`;
+}

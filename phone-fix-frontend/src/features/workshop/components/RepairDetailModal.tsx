@@ -724,6 +724,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
                 onRemovePart={handleRemovePart}
                 onDeliver={handleDeliver}
                 onRefund={handleRefund}
+                onRefresh={onRefresh}
                 onClose={onClose}
               />
             )}
