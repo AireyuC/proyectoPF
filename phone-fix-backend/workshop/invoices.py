@@ -154,7 +154,7 @@ def _parse_intake_details(order):
                 extra = seg[len("OBS:"):].strip()
                 intake_obs = f"{intake_obs}; {extra}".strip("; ") if intake_obs else extra
             elif seg.startswith("[Promesa:"):
-                req_parts.append(seg)
+                req_parts.append(seg.replace("[Promesa:", "[Entrega estimada:", 1))
         if req_parts:
             reported_problem = " — ".join(req_parts)
 
@@ -345,7 +345,7 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
 
     contact_right = [
         Paragraph("<b>¡ESCRÍBENOS!</b>", contact_right_st),
-        Paragraph("WhatsApp / Cel: <b>69007207</b>", contact_right_st),
+        Paragraph("WhatsApp / Cel: <b>71070269</b>", contact_right_st),
         Paragraph("Síguenos en TikTok: <b>Phone Fix</b>", contact_right_st),
         Paragraph(f"Control: <b>{escape(receipt_num)}</b>", contact_right_st),
     ]
@@ -494,7 +494,7 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
             [brand_model_inner],
             [Paragraph(f"<b>IMEI / Serial:</b>  {imei_txt}", field_st)],
             [Paragraph(f"<b>Color:</b>  {color_txt}", field_st)],
-            [Paragraph(f"<b>Fecha Prometida:</b>  {promise_txt}", field_st)],
+            [Paragraph(f"<b>Tiempo Estimado de Entrega:</b>  {promise_txt}", field_st)],
         ],
         colWidths=[COL_W],
     )
@@ -846,31 +846,38 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
         Paragraph(f"<b>OBSERVACIONES:</b> {del_obs_txt}", ParagraphStyle('DObs', parent=field_st, fontSize=7.3, leading=9)),
     ]
 
-    def _build_sig_image(s3_key, max_w=104.0, max_h=24.0):
-        if not s3_key:
-            return None
-        try:
-            from .signatures import download_signature_bytes
-            from PIL import Image as PILImg
-            raw = download_signature_bytes(s3_key)
-            if not raw:
-                return None
-            with PILImg.open(io.BytesIO(raw)) as pil_im:
-                pw, ph = pil_im.size
-            if pw <= 0 or ph <= 0:
-                return None
-            scale = min(max_w / float(pw), max_h / float(ph))
-            img_el = Image(io.BytesIO(raw), width=pw * scale, height=ph * scale)
-            img_el.hAlign = 'CENTER'
-            return img_el
-        except Exception as e:
-            print(f"Aviso incrustando firma en PDF ({s3_key}): {e}")
-            return None
+    def _build_sig_box(s3_key, max_w=104.0, max_h=24.0):
+        inner = Spacer(1, max_h)
+        if s3_key:
+            try:
+                from .signatures import download_signature_bytes
+                from PIL import Image as PILImg
+                raw = download_signature_bytes(s3_key)
+                if raw:
+                    with PILImg.open(io.BytesIO(raw)) as pil_im:
+                        pw, ph = pil_im.size
+                    if pw > 0 and ph > 0:
+                        scale = min(max_w / float(pw), max_h / float(ph))
+                        img_el = Image(io.BytesIO(raw), width=pw * scale, height=ph * scale)
+                        img_el.hAlign = 'CENTER'
+                        inner = img_el
+            except Exception as e:
+                print(f"Aviso incrustando firma en PDF ({s3_key}): {e}")
 
-    client_sig_el = _build_sig_image(getattr(order, 'client_signature_s3_key', None))
+        box = Table([[inner]], colWidths=[114], rowHeights=[max_h + 2])
+        box.setStyle(TableStyle([
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+            ('VALIGN', (0, 0), (-1, -1), 'BOTTOM'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 0),
+            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+            ('TOPPADDING', (0, 0), (-1, -1), 0),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 1),
+        ]))
+        return box
+
     col_sig_client = [
         Paragraph("RECIBÍ CONFORME:", sig_lbl_st),
-        client_sig_el if client_sig_el else Spacer(1, 24),
+        _build_sig_box(getattr(order, 'client_signature_s3_key', None)),
         Paragraph("___________________________<br/><b>Firma del Cliente</b>", sig_lbl_st),
     ]
 
@@ -885,10 +892,9 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
     except Exception:
         pass
 
-    tech_sig_el = _build_sig_image(official_sig_key)
     col_sig_tech = [
         Paragraph("ENTREGADO POR:", sig_lbl_st),
-        tech_sig_el if tech_sig_el else Spacer(1, 24),
+        _build_sig_box(official_sig_key),
         Paragraph(f"___________________________<br/><b>{official_signer_label}</b>", sig_lbl_st),
     ]
 
@@ -900,6 +906,7 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
         ('BOX', (0, 0), (-1, -1), 0.75, black),
         ('LINEAFTER', (0, 0), (2, 0), 0.5, soft_rule),
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+        ('ALIGN', (2, 0), (3, 0), 'CENTER'),
         ('LEFTPADDING', (0, 0), (-1, -1), 5),
         ('RIGHTPADDING', (0, 0), (-1, -1), 5),
         ('TOPPADDING', (0, 0), (-1, -1), 4),
@@ -932,7 +939,7 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
 
     footer_tbl = Table(
         [[
-            Paragraph("Montero, Santa Cruz – Bolivia   |   Cel / WhatsApp: 69007207", footer_left_st),
+            Paragraph("Montero, Santa Cruz – Bolivia   |   Cel / WhatsApp: 71070269", footer_left_st),
             Paragraph("CUIDAMOS TU EQUIPO COMO SI FUERA NUESTRO — PHONE FIX", footer_right_st),
         ]],
         colWidths=[280, 280],
@@ -981,3 +988,60 @@ def generate_repair_invoice_pdf(order) -> tuple[str, str]:
 
     public_url = get_public_url(s3_key)
     return s3_key, public_url
+
+
+def render_receipt_png_base64(order, dpi: int = 180) -> str:
+    """
+    Convierte al vuelo el Recibo PDF de la orden a una imagen PNG nítida en Base64
+    (0 bytes adicionales en MinIO) lista para copiar al portapapeles o enviar por WhatsApp
+    sin exponer ninguna URL del servidor.
+    """
+    import base64
+    try:
+        import fitz  # PyMuPDF
+    except ImportError as exc:
+        raise RuntimeError(
+            "PyMuPDF no está instalado en el contenedor backend. Ejecuta 'docker compose up -d --build' para instalar pymupdf."
+        ) from exc
+
+    # Verificar si hace falta regenerar el PDF (sin PDF previo, o si cambió la firma cliente/oficial después)
+    needs_regen = not order.invoice_pdf_key
+    if not needs_regen and order.invoice_generated_at:
+        if getattr(order, 'client_signed_at', None) and order.client_signed_at > order.invoice_generated_at:
+            needs_regen = True
+        else:
+            try:
+                from .models import WorkshopSetting
+                ws = WorkshopSetting.get_solo()
+                if ws.official_signature_updated_at and ws.official_signature_updated_at > order.invoice_generated_at:
+                    needs_regen = True
+            except Exception:
+                pass
+
+    if needs_regen:
+        generate_repair_invoice_pdf(order)
+        order.refresh_from_db()
+
+    s3 = get_s3_client()
+    bucket_name = os.environ.get('MINIO_BUCKET_NAME', 'phonefix-media')
+    try:
+        obj = s3.get_object(Bucket=bucket_name, Key=order.invoice_pdf_key)
+        pdf_bytes = obj['Body'].read()
+    except Exception:
+        # Si no estaba en MinIO, regenerar y leer de nuevo
+        generate_repair_invoice_pdf(order)
+        order.refresh_from_db()
+        obj = s3.get_object(Bucket=bucket_name, Key=order.invoice_pdf_key)
+        pdf_bytes = obj['Body'].read()
+
+    doc = fitz.open(stream=pdf_bytes, filetype="pdf")
+    try:
+        page = doc.load_page(0)
+        zoom = dpi / 72.0
+        pix = page.get_pixmap(matrix=fitz.Matrix(zoom, zoom), alpha=False)
+        png_bytes = pix.tobytes("png")
+    finally:
+        doc.close()
+
+    encoded = base64.b64encode(png_bytes).decode("ascii")
+    return f"data:image/png;base64,{encoded}"

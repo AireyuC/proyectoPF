@@ -11,8 +11,8 @@ import {
 } from 'lucide-react';
 import { formatMoney } from '../../../utils/format';
 import { normalizeMediaUrl } from '../../../utils/network';
-import { WhatsAppActionButton } from '../../../components/common/WhatsAppActionButton';
 import { ClientSignatureSection } from '../../signatures/components/ClientSignatureSection';
+import { ReceiptImageActions } from '../../signatures/components/ReceiptImageActions';
 
 export type DeliveryPaymentChannel = 'EFECTIVO' | 'QR' | 'AMBOS' | null;
 
@@ -142,26 +142,16 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
 
           <div className="flex items-center gap-2 flex-wrap">
             {order.invoicePdfUrl && (
-              <>
-                <a
-                  href={normalizeMediaUrl(order.invoicePdfUrl)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-bold text-[11px] flex items-center gap-1.5 transition"
-                >
-                  <Printer size={13} /> Ver / Imprimir PDF
-                </a>
-                <WhatsAppActionButton
-                  phonePrimary={order.clientPhone}
-                  phoneReference={order.clientPhoneReference}
-                  message={`Hola ${order.clientName}, te enviamos tu Recibo Digital de PhoneFix (Orden #${order.ticketNumber} - ${order.device?.brand} ${order.device?.model}):\n${normalizeMediaUrl(order.invoicePdfUrl)}`}
-                  label="Enviar Recibo"
-                  iconSize={13}
-                  className="px-3 py-1.5 rounded-xl bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/35 text-[#10B981] font-bold text-[11px] flex items-center gap-1.5 transition cursor-pointer"
-                  title="Enviar enlace del Recibo PDF por WhatsApp"
-                />
-              </>
+              <a
+                href={`${normalizeMediaUrl(order.invoicePdfUrl)}${order.invoiceGeneratedAt ? `?v=${encodeURIComponent(order.invoiceGeneratedAt)}` : ''}`}
+                target="_blank"
+                rel="noreferrer"
+                className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-bold text-[11px] flex items-center gap-1.5 transition"
+              >
+                <Printer size={13} /> Ver / Imprimir PDF
+              </a>
             )}
+            <ReceiptImageActions order={order} />
             {!isOrderClosed && (
               <button
                 type="button"

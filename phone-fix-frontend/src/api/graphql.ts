@@ -1437,6 +1437,12 @@ export const SUBMIT_REMOTE_CLIENT_SIGNATURE = gql`
   }
 `;
 
+export const RENDER_RECEIPT_IMAGE = gql`
+  mutation RenderReceiptImage($ticketNumber: String!) {
+    renderReceiptImage(ticketNumber: $ticketNumber)
+  }
+`;
+
 export const GET_WORKSHOP_REPORTS = gql`
   query GetWorkshopReports(
     $dateFrom: String

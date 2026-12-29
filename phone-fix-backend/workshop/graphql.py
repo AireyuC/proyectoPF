@@ -12,7 +12,7 @@ from clients.models import Client
 from inventory.models import Product
 from core.auth_graphql import get_user_from_jwt, require_auth
 from sales.models import assert_cash_session_open
-from .invoices import generate_repair_invoice_pdf, get_public_url
+from .invoices import generate_repair_invoice_pdf, render_receipt_png_base64, get_public_url
 from .media import upload_base64_photo, delete_s3_photo
 from .signatures import upload_signature_base64
 from .cleanup import discard_single_session, cleanup_orphaned_sessions
@@ -2113,3 +2113,12 @@ class WorkshopMutation:
             print(f"Aviso regenerando PDF tras firma remota ({order.ticket_number}): {e}")
 
         return SignatureRequestType.from_order(order)
+
+    @strawberry.mutation
+    def render_receipt_image(self, info: strawberry.Info, ticket_number: str) -> str:
+        """Renderiza al vuelo el Recibo PDF de la orden como imagen PNG Base64 (0 bytes extra en MinIO)."""
+        require_auth(info)
+        order = RepairOrder.objects.select_related('client', 'device').prefetch_related('parts').get(
+            ticket_number=ticket_number
+        )
+        return render_receipt_png_base64(order, dpi=180)

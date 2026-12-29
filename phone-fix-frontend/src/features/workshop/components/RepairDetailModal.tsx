@@ -529,15 +529,17 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <WhatsAppActionButton
-              phonePrimary={order.clientPhone}
-              phoneReference={order.clientPhoneReference}
-              message={directWhatsAppMessage}
-              label={<span className="hidden sm:inline">WhatsApp</span>}
-              iconSize={14}
-              className="px-2.5 py-1.5 rounded-lg bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/30 text-[#10B981] font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
-              title="Escribir por WhatsApp al cliente"
-            />
+            {activeTab !== 'ENTREGA' && (
+              <WhatsAppActionButton
+                phonePrimary={order.clientPhone}
+                phoneReference={order.clientPhoneReference}
+                message={directWhatsAppMessage}
+                label={<span className="hidden sm:inline">Avisar estado</span>}
+                iconSize={14}
+                className="px-2.5 py-1.5 rounded-lg bg-[#10B981]/15 hover:bg-[#10B981]/25 border border-[#10B981]/30 text-[#10B981] font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                title="Enviar aviso de estado por WhatsApp al cliente"
+              />
+            )}
             <button
               type="button"
               onClick={onClose}
