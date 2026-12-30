@@ -10,7 +10,7 @@ from django.db.models import Q
 from .models import Supplier, Device, RepairOrder, RepairPartItem, DevicePhoto, PhotoUploadSession, WorkshopSetting
 from clients.models import Client
 from inventory.models import Product
-from core.auth_graphql import get_user_from_jwt, require_auth
+from core.auth_graphql import get_user_from_jwt, require_auth, require_perm
 from sales.models import assert_cash_session_open
 from .invoices import generate_repair_invoice_pdf, render_receipt_png_base64, get_public_url
 from .media import upload_base64_photo, delete_s3_photo
@@ -578,7 +578,8 @@ class WorkshopQuery:
         info: strawberry.Info,
         status: Optional[str] = None, 
         search: Optional[str] = None,
-        client_id: Optional[int] = None
+        client_id: Optional[int] = None,
+        limit: Optional[int] = None
     ) -> List[RepairOrderType]:
         require_auth(info)
         qs = RepairOrder.objects.select_related(
@@ -588,15 +589,24 @@ class WorkshopQuery:
             qs = qs.filter(client_id=client_id)
         if status:
             qs = qs.filter(status=status)
-        if search:
-            qs = qs.filter(
-                Q(ticket_number__icontains=search) |
-                Q(client__full_name__icontains=search) |
-                Q(client__phone_primary__icontains=search) |
-                Q(device__brand__icontains=search) |
-                Q(device__model__icontains=search) |
-                Q(device__imei__icontains=search)
-            )
+        if search and search.strip():
+            # Búsqueda multi-palabra eficiente: cada término debe coincidir en ticket, cliente, CI, equipo o falla
+            tokens = [t.strip().lstrip('#') for t in search.strip().split() if t.strip()]
+            for tok in tokens:
+                qs = qs.filter(
+                    Q(ticket_number__icontains=tok) |
+                    Q(client__full_name__icontains=tok) |
+                    Q(client__ci__icontains=tok) |
+                    Q(client__phone_primary__icontains=tok) |
+                    Q(client__phone_reference__icontains=tok) |
+                    Q(device__brand__icontains=tok) |
+                    Q(device__model__icontains=tok) |
+                    Q(device__color__icontains=tok) |
+                    Q(device__imei__icontains=tok) |
+                    Q(issue_description__icontains=tok)
+                )
+        if limit is not None and limit > 0:
+            qs = qs[:limit]
         return [RepairOrderType.from_model(o) for o in qs]
 
     @strawberry.field
@@ -1020,7 +1030,7 @@ class WorkshopMutation:
         payment_method: str = "EFECTIVO"
     ) -> List[SupplierPartDebtType]:
         """Liquida uno o varios repuestos pendientes a caseta/proveedor (Efectivo o QR) registrando el egreso en la sesión activa"""
-        user = require_auth(info)
+        user = require_perm(info, "taller.deudas.gestionar")
         assert_cash_session_open()
         if not part_ids:
             raise ValueError("Debe seleccionar al menos un repuesto pendiente para liquidar.")

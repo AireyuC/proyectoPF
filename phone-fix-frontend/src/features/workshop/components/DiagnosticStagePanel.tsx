@@ -177,7 +177,7 @@ export const DiagnosticStagePanel: React.FC<DiagnosticStagePanelProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="font-bold text-[#94A3B8] text-[11px] flex items-center gap-1">
-                <Calendar size={12} className="text-[#00E5FF]" /> Fecha Prometida de Entrega
+                <Calendar size={12} className="text-[#00E5FF]" /> Entrega Estimada
               </label>
               {!isEditableDiag && !isOrderClosed && (
                 <span className="text-[10px] text-cyan-400 font-semibold">Editable en taller</span>

@@ -8,7 +8,7 @@ interface ReportsKpiGridProps {
 
 export const ReportsKpiGrid: React.FC<ReportsKpiGridProps> = ({ report: r }) => {
   return (
-    <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+    <section className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5">
       {/* KPI 1: Ingresos */}
       <div className="bg-[#0D121F] border border-[#1E293B] rounded-2xl p-4">
         <div className="flex items-center justify-between">
@@ -17,7 +17,7 @@ export const ReportsKpiGrid: React.FC<ReportsKpiGridProps> = ({ report: r }) => 
           </span>
           <DollarSign size={15} className="text-[#00E5FF]" />
         </div>
-        <div className="text-2xl font-black text-white mt-1.5 font-mono">
+        <div className="text-lg sm:text-2xl font-black text-white mt-1.5 font-mono">
           {fmtBs(r?.totalRevenue ?? 0)}
         </div>
         <div className="flex items-center gap-2 mt-2 text-[11px] text-[#94A3B8] flex-wrap">
@@ -43,7 +43,7 @@ export const ReportsKpiGrid: React.FC<ReportsKpiGridProps> = ({ report: r }) => 
           </span>
         </div>
         <div
-          className={`text-2xl font-black mt-1.5 font-mono ${
+          className={`text-lg sm:text-2xl font-black mt-1.5 font-mono ${
             (r?.netProfit ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'
           }`}
         >
@@ -66,7 +66,7 @@ export const ReportsKpiGrid: React.FC<ReportsKpiGridProps> = ({ report: r }) => 
             Ingreso → Listo
           </span>
         </div>
-        <div className="text-2xl font-black text-[#00E5FF] mt-1.5 font-mono">
+        <div className="text-lg sm:text-2xl font-black text-[#00E5FF] mt-1.5 font-mono">
           {fmtHours(r?.avgRepairHours ?? 0)}
         </div>
         <div className="flex items-center gap-2 mt-2 text-[11px] text-[#94A3B8]">
@@ -91,7 +91,7 @@ export const ReportsKpiGrid: React.FC<ReportsKpiGridProps> = ({ report: r }) => 
             {Number(r?.successRate ?? 0).toFixed(0)}% éxito
           </span>
         </div>
-        <div className="text-2xl font-black text-white mt-1.5 font-mono">
+        <div className="text-lg sm:text-2xl font-black text-white mt-1.5 font-mono">
           {r?.deliveredCount ?? 0} equipos
         </div>
         <div className="flex items-center justify-between mt-2 text-[11px] text-[#94A3B8] gap-2">

@@ -107,7 +107,7 @@ export const ClientHistoryModal: React.FC<ClientHistoryModalProps> = ({ client, 
           </div>
 
           {/* 3 Mini KPIs del Cliente */}
-          <div className="grid grid-cols-3 gap-2.5 px-5 py-3.5 bg-[#080B11]/60 border-b border-[#1E293B] text-xs shrink-0">
+          <div className="grid grid-cols-3 gap-2 px-3 sm:px-5 py-3 bg-[#080B11]/60 border-b border-[#1E293B] text-xs shrink-0">
             <div className="bg-[#131926] border border-[#1E293B] rounded-xl p-2.5">
               <div className="text-[10px] font-bold uppercase tracking-wider text-[#64748B] flex items-center gap-1">
                 <Wrench size={11} className="text-[#00E5FF]" /> Trabajos

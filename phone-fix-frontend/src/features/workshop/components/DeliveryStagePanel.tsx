@@ -110,34 +110,36 @@ export const DeliveryStagePanel: React.FC<DeliveryStagePanelProps> = ({
     <div className="flex flex-col flex-1 min-h-0">
       <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 text-xs">
         {/* Tira Resumen Financiero de 1 línea + Recibo PDF */}
-        <div className="px-4 py-3 rounded-xl bg-[#080B11] border border-[#1E293B] flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <span className="block text-[10px] uppercase font-bold text-[#64748B]">Total Acordado</span>
-            <strong className="text-sm font-mono text-white">{formatMoney(order.estimatedTotal)}</strong>
-            {extraAddedToTotal > 0 && (
-              <span className="block text-[10px] text-cyan-300">
-                +{formatMoney(extraAddedToTotal)} en accesorios
+        <div className="px-3.5 sm:px-4 py-3 rounded-xl bg-[#080B11] border border-[#1E293B] flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
+          <div className="grid grid-cols-3 gap-2 w-full sm:w-auto sm:flex sm:items-center sm:gap-6">
+            <div>
+              <span className="block text-[9px] sm:text-[10px] uppercase font-bold text-[#64748B]">Total Acordado</span>
+              <strong className="text-xs sm:text-sm font-mono text-white">{formatMoney(order.estimatedTotal)}</strong>
+              {extraAddedToTotal > 0 && (
+                <span className="block text-[9px] sm:text-[10px] text-cyan-300">
+                  +{formatMoney(extraAddedToTotal)} acc.
+                </span>
+              )}
+            </div>
+            <div>
+              <span className="block text-[9px] sm:text-[10px] uppercase font-bold text-[#64748B]">Adelanto</span>
+              <strong className="text-xs sm:text-sm font-mono text-emerald-400">
+                {formatMoney((order.depositCash || 0) + (order.depositQr || 0))}
+              </strong>
+            </div>
+            <div>
+              <span className="block text-[9px] sm:text-[10px] uppercase font-bold text-[#64748B]">
+                {isOrderClosed ? 'Total Cobrado' : 'Saldo a Cobrar'}
               </span>
-            )}
-          </div>
-          <div>
-            <span className="block text-[10px] uppercase font-bold text-[#64748B]">Adelanto Pagado</span>
-            <strong className="text-sm font-mono text-emerald-400">
-              {formatMoney((order.depositCash || 0) + (order.depositQr || 0))}
-            </strong>
-          </div>
-          <div>
-            <span className="block text-[10px] uppercase font-bold text-[#64748B]">
-              {isOrderClosed ? 'Total Neto Cobrado' : 'Saldo a Cobrar'}
-            </span>
-            <strong className="text-base font-mono text-[#00E5FF]">
-              {formatMoney(isOrderClosed ? order.totalCollected : order.remainingBalance)}
-            </strong>
-            {isOrderClosed && Number(order.changeAmount || 0) > 0 && (
-              <span className="block text-[10px] text-amber-300">
-                Cambio ({order.changeMethod === 'QR' ? 'QR' : 'Ef.'}): {formatMoney(order.changeAmount)}
-              </span>
-            )}
+              <strong className="text-sm sm:text-base font-mono text-[#00E5FF]">
+                {formatMoney(isOrderClosed ? order.totalCollected : order.remainingBalance)}
+              </strong>
+              {isOrderClosed && Number(order.changeAmount || 0) > 0 && (
+                <span className="block text-[9px] sm:text-[10px] text-amber-300">
+                  Cambio ({order.changeMethod === 'QR' ? 'QR' : 'Ef.'}): {formatMoney(order.changeAmount)}
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">

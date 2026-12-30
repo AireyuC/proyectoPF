@@ -23,6 +23,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useQuery } from '@apollo/client/react';
 import { GET_CURRENT_CASH_SESSION, GET_ME } from '../../api/graphql';
 import logoPhoneFixIcon from '../../assets/logo_phonefix_icon.png';
+import { GlobalOrderSearch } from './GlobalOrderSearch';
 
 const MainLayout: React.FC = () => {
   const location = useLocation();
@@ -439,6 +440,9 @@ const MainLayout: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            {/* Buscador global rápido de dispositivos (Ctrl + K) */}
+            {hasPermission('taller.reparaciones.ver') && <GlobalOrderSearch />}
+
             {/* Indicador de Estado de Caja Diaria */}
             <Link
               to="/caja"

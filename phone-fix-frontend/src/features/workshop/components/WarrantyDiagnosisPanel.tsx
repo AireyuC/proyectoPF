@@ -519,7 +519,7 @@ export const WarrantyDiagnosisPanel: React.FC<WarrantyDiagnosisPanelProps> = ({
 
               <div>
                 <label className="block text-[10px] uppercase font-bold text-[#94A3B8] mb-1 flex items-center gap-1">
-                  <Calendar size={11} className="text-[#00E5FF]" /> Nueva Promesa Entrega
+                  <Calendar size={11} className="text-[#00E5FF]" /> Nueva Entrega Estimada
                 </label>
                 <input
                   type="date"

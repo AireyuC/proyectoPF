@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@apollo/client/react';
 import {
   Search,
@@ -20,20 +21,43 @@ export const WorkshopPage: React.FC = () => {
   const [viewMode, setViewMode] = useState<'TABLE' | 'CARDS'>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'CARDS' : 'TABLE'
   );
+  const [searchParams, setSearchParams] = useSearchParams();
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedTicketNumber, setSelectedTicketNumber] = useState<string | null>(null);
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const [pageToast, setPageToast] = useState<string | null>(null);
 
+  // Debounce de 250ms para búsqueda eficiente sin disparar una consulta por cada letra
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim());
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
+
   const { data, loading, refetch } = useQuery<any>(GET_REPAIR_ORDERS, {
     variables: {
       status: null,
-      search: searchTerm.trim() || null,
+      search: debouncedSearch || null,
     },
     fetchPolicy: 'network-only',
   });
 
   const allOrders: any[] = data?.repairOrders || [];
+
+  // Si venimos del Buscador Global (/taller?ticket=PF-XXXX), abrir ese equipo automáticamente
+  useEffect(() => {
+    const targetTicket = searchParams.get('ticket');
+    if (targetTicket && allOrders.length > 0) {
+      const found = allOrders.find((o) => o.ticketNumber === targetTicket);
+      if (found) {
+        setSelectedTicketNumber(found.ticketNumber);
+        setIsDetailOpen(true);
+        setSearchParams({}, { replace: true });
+      }
+    }
+  }, [searchParams, allOrders, setSearchParams]);
 
   // Mantener la orden seleccionada siempre sincronizada con los datos más recientes del refetch
   const selectedOrder = useMemo(() => {

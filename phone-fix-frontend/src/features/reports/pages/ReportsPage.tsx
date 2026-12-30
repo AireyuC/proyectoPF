@@ -96,8 +96,8 @@ export const ReportsPage: React.FC = () => {
         </div>
 
         {/* Filtros en una sola barra */}
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex bg-[#0D121F] border border-[#1E293B] rounded-xl p-1 text-xs">
+        <div className="flex flex-wrap items-center gap-2 max-w-full">
+          <div className="inline-flex max-w-full overflow-x-auto no-scrollbar bg-[#0D121F] border border-[#1E293B] rounded-xl p-1 text-xs whitespace-nowrap">
             {(
               [
                 ['today', 'Hoy'],

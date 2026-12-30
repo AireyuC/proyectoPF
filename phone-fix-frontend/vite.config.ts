@@ -11,5 +11,17 @@ export default defineConfig({
   },
   optimizeDeps: {
     exclude: ['@apollo/client']
+  },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom', 'react-router-dom'],
+          'apollo-vendor': ['@apollo/client', 'graphql'],
+          'charts-vendor': ['recharts'],
+          'icons-vendor': ['lucide-react']
+        }
+      }
+    }
   }
 })

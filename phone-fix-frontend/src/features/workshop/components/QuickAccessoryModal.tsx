@@ -168,8 +168,8 @@ export const QuickAccessoryModal: React.FC<QuickAccessoryModalProps> = ({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-[200px]">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <div className="relative w-full sm:flex-1">
               <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#64748B]" />
               <input
                 type="text"

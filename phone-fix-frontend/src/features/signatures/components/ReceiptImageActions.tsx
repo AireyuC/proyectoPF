@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useMutation } from '@apollo/client/react';
 import { Image as ImageIcon, Check, RefreshCw, MessageCircle, ChevronDown } from 'lucide-react';
 import { RENDER_RECEIPT_IMAGE } from '../../../api/graphql';
+import { useNotification } from '../../../components/common/NotificationProvider';
 
 interface ReceiptImageActionsProps {
   order: any;
@@ -21,6 +22,7 @@ const cleanBoliviaPhone = (raw?: string | null): string => {
  *  - Copiar solo la imagen (o descargarla si el navegador está en HTTP sin ClipboardItem)
  */
 export const ReceiptImageActions: React.FC<ReceiptImageActionsProps> = ({ order }) => {
+  const { notify } = useNotification();
   const [renderImage, { loading }] = useMutation<any>(RENDER_RECEIPT_IMAGE);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [showPhonePicker, setShowPhonePicker] = useState(false);
@@ -116,7 +118,7 @@ export const ReceiptImageActions: React.FC<ReceiptImageActionsProps> = ({ order 
           : '✓ Foto descargada + WhatsApp abierto → adjunta la imagen al chat'
       );
     } catch (err: any) {
-      alert(err.message || 'No se pudo preparar la foto del recibo.');
+      notify(err.message || 'No se pudo preparar la foto del recibo.', 'error');
     }
   };
 

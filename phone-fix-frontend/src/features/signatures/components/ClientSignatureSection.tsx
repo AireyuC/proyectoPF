@@ -24,6 +24,7 @@ import {
   buildMobileReachableUrl
 } from '../../../utils/network';
 import { SignaturePadCanvas } from './SignaturePadCanvas';
+import { useNotification } from '../../../components/common/NotificationProvider';
 
 interface ClientSignatureSectionProps {
   order: any;
@@ -41,6 +42,7 @@ export const ClientSignatureSection: React.FC<ClientSignatureSectionProps> = ({
   order,
   onSigned,
 }) => {
+  const { confirm, notify } = useNotification();
   const [mode, setMode] = useState<'IDLE' | 'LOCAL' | 'QR'>('IDLE');
   const [token, setToken] = useState<string>(order.signatureToken || '');
   const [copied, setCopied] = useState(false);
@@ -143,9 +145,13 @@ export const ClientSignatureSection: React.FC<ClientSignatureSectionProps> = ({
   };
 
   const handleClearSignature = async () => {
-    if (!window.confirm('¿Quitar la firma actual del cliente para volver a firmar? Se eliminará del Recibo PDF.')) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Quitar firma del cliente',
+      message: '¿Quitar la firma actual del cliente para volver a firmar? Se eliminará del Recibo PDF y se invalidará el QR anterior.',
+      confirmLabel: 'Sí, quitar firma',
+      variant: 'danger',
+    });
+    if (!ok) return;
     setErrorMsg(null);
     try {
       const res = await clearClientSigMutation({
@@ -155,6 +161,7 @@ export const ClientSignatureSection: React.FC<ClientSignatureSectionProps> = ({
       if (rotatedToken) setToken(rotatedToken);
       setMode('IDLE');
       setImgVersion(Date.now());
+      notify('Firma del cliente eliminada. Ya puedes firmar nuevamente.', 'info');
       onSigned?.();
     } catch (err: any) {
       setErrorMsg(err.message || 'No se pudo quitar la firma del cliente.');

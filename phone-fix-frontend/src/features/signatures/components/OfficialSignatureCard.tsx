@@ -14,12 +14,14 @@ import {
 } from '../../../api/graphql';
 import { normalizeMediaUrl } from '../../../utils/network';
 import { SignaturePadCanvas } from './SignaturePadCanvas';
+import { useNotification } from '../../../components/common/NotificationProvider';
 
 /**
  * Tarjeta de configuración de la Firma Oficial Única del Taller (Admin/Técnico).
  * Se estampa automáticamente en todos los Recibos PDF generados.
  */
 export const OfficialSignatureCard: React.FC = () => {
+  const { confirm } = useNotification();
   const { data, refetch } = useQuery<any>(GET_OFFICIAL_WORKSHOP_SIGNATURE, {
     fetchPolicy: 'cache-and-network',
   });
@@ -61,9 +63,13 @@ export const OfficialSignatureCard: React.FC = () => {
   };
 
   const handleDeleteOfficial = async () => {
-    if (!window.confirm('¿Quitar la firma oficial guardada? Los nuevos recibos saldrán con línea en blanco para firmar en papel.')) {
-      return;
-    }
+    const ok = await confirm({
+      title: 'Quitar firma oficial',
+      message: '¿Quitar la firma oficial guardada? Los nuevos recibos saldrán con línea en blanco para firmar en papel.',
+      confirmLabel: 'Sí, quitar firma',
+      variant: 'danger',
+    });
+    if (!ok) return;
     setErrorMsg(null);
     setFeedback(null);
     try {

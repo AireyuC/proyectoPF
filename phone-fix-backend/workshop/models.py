@@ -1,3 +1,4 @@
+from decimal import Decimal
 from django.db import models
 from django.utils import timezone
 from datetime import timedelta
@@ -204,14 +205,29 @@ class RepairOrder(models.Model):
 
     @property
     def total_collected(self):
-        """Total neto efectivamente pagado por el cliente (descontando devoluciones y cambio entregado)"""
-        return (self.deposit_cash + self.deposit_qr + self.final_payment_cash + self.final_payment_qr) - self.deposit_refunded - self.change_amount
+        """Total neto efectivamente pagado por el cliente (descontando devoluciones, reembolsos de garantía y cambio entregado)"""
+        return (
+            (self.deposit_cash + self.deposit_qr + self.final_payment_cash + self.final_payment_qr)
+            - self.deposit_refunded
+            - self.warranty_refund_amount
+            - self.change_amount
+        )
 
     @property
     def remaining_balance(self):
-        """Saldo pendiente por cobrar al entregar"""
-        paid = (self.deposit_cash + self.deposit_qr) - self.deposit_refunded
-        return max(0, self.estimated_total - paid)
+        """Saldo pendiente por cobrar al entregar (0 si la orden ya fue entregada/cerrada)"""
+        if self.status in (
+            self.Status.ENTREGADO_REPARADO,
+            self.Status.ENTREGADO_SIN_REPARAR,
+            self.Status.DECLARADO_ABANDONO,
+        ):
+            return Decimal('0')
+        paid = (
+            (self.deposit_cash + self.deposit_qr + self.final_payment_cash + self.final_payment_qr)
+            - self.deposit_refunded
+            - self.change_amount
+        )
+        return max(Decimal('0'), self.estimated_total - paid)
 
     def calculate_profit(self):
         """Ganancia neta: Total cobrado - Costo pagado en caja chica"""

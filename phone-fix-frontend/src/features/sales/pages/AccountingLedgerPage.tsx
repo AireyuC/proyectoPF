@@ -540,16 +540,16 @@ export const AccountingLedgerPage: React.FC = () => {
 
         {/* Fila 2: Búsqueda, Filtro de Tipo y Filtro de Canal (Efectivo/QR) */}
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2 border-t border-slate-800/60">
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="grid grid-cols-1 sm:flex sm:items-center gap-2 sm:flex-wrap w-full sm:w-auto">
             {/* Buscador de texto */}
-            <div className="relative">
+            <div className="relative w-full sm:w-64">
               <Search size={14} className="absolute left-3 top-2.5 text-slate-500" />
               <input
                 type="text"
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
                 placeholder="Buscar ticket, cliente o repuesto..."
-                className="pl-8 pr-3 py-1.5 bg-[#131926] border border-slate-700 focus:border-cyan-400 rounded-xl text-white text-xs outline-none w-64"
+                className="pl-8 pr-3 py-1.5 bg-[#131926] border border-slate-700 focus:border-cyan-400 rounded-xl text-white text-xs outline-none w-full"
               />
             </div>
 
@@ -557,7 +557,7 @@ export const AccountingLedgerPage: React.FC = () => {
             <select
               value={typeFilter}
               onChange={e => setTypeFilter(e.target.value)}
-              className="px-3 py-1.5 bg-[#131926] border border-slate-700 focus:border-cyan-400 rounded-xl text-white text-xs outline-none cursor-pointer"
+              className="w-full sm:w-auto px-3 py-1.5 bg-[#131926] border border-slate-700 focus:border-cyan-400 rounded-xl text-white text-xs outline-none cursor-pointer"
             >
               <option value="ALL">Todas las Operaciones</option>
               <option value="VENTA_MOSTRADOR">Ventas de Mostrador</option>
@@ -574,7 +574,7 @@ export const AccountingLedgerPage: React.FC = () => {
             <select
               value={channelFilter}
               onChange={e => setChannelFilter(e.target.value as any)}
-              className="px-3 py-1.5 bg-[#131926] border border-slate-700 focus:border-cyan-400 rounded-xl text-white text-xs outline-none cursor-pointer"
+              className="w-full sm:w-auto px-3 py-1.5 bg-[#131926] border border-slate-700 focus:border-cyan-400 rounded-xl text-white text-xs outline-none cursor-pointer"
             >
               <option value="ALL">Todos los Métodos (Efectivo y QR)</option>
               <option value="CASH">Solo Efectivo (Caja)</option>
@@ -583,7 +583,7 @@ export const AccountingLedgerPage: React.FC = () => {
           </div>
 
           {/* Selector de Vista: Compactada por Ticket vs Movimientos */}
-          <div className="flex items-center gap-1 p-1 bg-[#101623] rounded-xl border border-slate-800 self-start sm:self-auto">
+          <div className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 bg-[#101623] rounded-xl border border-slate-800 w-full sm:w-auto">
             <button
               onClick={() => setViewMode('TICKETS')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${

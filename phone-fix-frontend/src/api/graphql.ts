@@ -151,6 +151,28 @@ export const ADJUST_STOCK = gql`
 // ==========================================
 // TALLER & RECEPCIÓN
 // ==========================================
+export const QUICK_SEARCH_REPAIR_ORDERS = gql`
+  query QuickSearchRepairOrders($search: String!, $limit: Int) {
+    repairOrders(search: $search, limit: $limit) {
+      id
+      ticketNumber
+      clientName
+      clientPhone
+      status
+      statusDisplay
+      estimatedTotal
+      remainingBalance
+      isQuickService
+      isWarrantyClaim
+      device {
+        brand
+        model
+        color
+      }
+    }
+  }
+`;
+
 export const GET_REPAIR_ORDERS = gql`
   query GetRepairOrders($status: String, $search: String, $clientId: Int) {
     repairOrders(status: $status, search: $search, clientId: $clientId) {
@@ -784,20 +806,7 @@ export const GET_DRAWER_SUMMARY = gql`
   }
 `;
 
-export const CREATE_CASH_CLOSE = gql`
-  mutation CreateCashClose($input: CreateCashCloseInput!) {
-    createCashClose(input: $input) {
-      id
-      date
-      initialCash
-      expectedCash
-      actualCash
-      difference
-      expectedQrTotal
-      closedByName
-    }
-  }
-`;
+// (CREATE_CASH_CLOSE legado eliminado; usar CLOSE_CASH_SESSION)
 
 export const GET_CURRENT_CASH_SESSION = gql`
   query GetCurrentCashSession {

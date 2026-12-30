@@ -25,6 +25,7 @@ import {
 } from '../../../api/graphql';
 import { formatMoney } from '../../../utils/format';
 import { Can } from '../../../components/auth/Can';
+import { useNotification } from '../../../components/common/NotificationProvider';
 
 interface RepairDetailModalProps {
   isOpen: boolean;
@@ -64,6 +65,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
   onRefresh,
   onStatusChanged,
 }) => {
+  const { notify, confirm } = useNotification();
   const isReparacionPhase = order?.status === 'EN_PROCESO';
   const isRetiroPhase = ['REPARADO_ESPERA', 'NO_REPARABLE_ESPERA', 'RECHAZADO_ESPERA'].includes(order?.status);
   const isOrderClosed = ['ENTREGADO_REPARADO', 'ENTREGADO_SIN_REPARAR', 'DECLARADO_ABANDONO'].includes(order?.status);
@@ -253,7 +255,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       onRefresh?.();
       flashToast('Cambios guardados correctamente.');
     } catch (err: any) {
-      alert(err.message || 'No se pudieron guardar los cambios.');
+      notify(err.message || 'No se pudieron guardar los cambios.', 'error');
     }
   };
 
@@ -265,7 +267,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       onStatusChanged?.('ESPERA_CLIENTE', `#${order.ticketNumber} pasó a "Espera Autorización" (${formatMoney(Number(quoteAmount || 0))}).`);
       onClose();
     } catch (err: any) {
-      alert(err.message || 'No se pudo cambiar a Espera de Autorización.');
+      notify(err.message || 'No se pudo cambiar a Espera de Autorización.', 'error');
     }
   };
 
@@ -278,13 +280,19 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       flashToast(`#${order.ticketNumber} pasó directo a En Reparación.`);
       onStatusChanged?.('EN_PROCESO', `#${order.ticketNumber} pasó a En Reparación.`);
     } catch (err: any) {
-      alert(err.message || 'No se pudo enviar a Reparación.');
+      notify(err.message || 'No se pudo enviar a Reparación.', 'error');
     }
   };
 
   const handleRejectQuote = async () => {
     if (isOrderClosed) return;
-    if (!window.confirm(`¿Marcar el ticket #${order.ticketNumber} como Presupuesto Rechazado / Sin Solución para retiro?`)) {
+    const okReject = await confirm({
+      title: 'Rechazar presupuesto',
+      message: `¿Marcar el ticket #${order.ticketNumber} como Presupuesto Rechazado / Sin Solución para retiro?`,
+      confirmLabel: 'Sí, marcar para retiro',
+      variant: 'danger',
+    });
+    if (!okReject) {
       return;
     }
     try {
@@ -293,7 +301,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       onStatusChanged?.('RECHAZADO_ESPERA', `#${order.ticketNumber} pasó a Listos para Retiro (Rechazado).`);
       onClose();
     } catch (err: any) {
-      alert(err.message || 'No se pudo actualizar el estado.');
+      notify(err.message || 'No se pudo actualizar el estado.', 'error');
     }
   };
 
@@ -314,13 +322,19 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       onStatusChanged?.('REPARADO_ESPERA', `#${order.ticketNumber} marcado como Listo para Retiro.`);
       onClose();
     } catch (err: any) {
-      alert(err.message || 'No se pudo marcar como Listo para Retiro.');
+      notify(err.message || 'No se pudo marcar como Listo para Retiro.', 'error');
     }
   };
 
   const handleMarkUnrepairable = async () => {
     if (isOrderClosed) return;
-    if (!window.confirm(`¿Marcar #${order.ticketNumber} como Sin Solución y pasar a Listos para Retiro?`)) return;
+    const okUnrep = await confirm({
+      title: 'Marcar sin solución',
+      message: `¿Marcar #${order.ticketNumber} como Sin Solución y pasar a Listos para Retiro?`,
+      confirmLabel: 'Confirmar',
+      variant: 'danger',
+    });
+    if (!okUnrep) return;
     try {
       await updateStatusMutation({
         variables: {
@@ -336,7 +350,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       onStatusChanged?.('NO_REPARABLE_ESPERA', `#${order.ticketNumber} marcado Sin Solución → Listos para Retiro.`);
       onClose();
     } catch (err: any) {
-      alert(err.message || 'No se pudo actualizar el estado.');
+      notify(err.message || 'No se pudo actualizar el estado.', 'error');
     }
   };
 
@@ -345,13 +359,19 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
     const extraMsg = part.addsToTotal && Number(part.price || 0) > 0
       ? ` También se restará ${formatMoney(part.price)} del total a cobrar al cliente.`
       : '';
-    if (!window.confirm(`¿Eliminar "${part.name}" de esta orden?${extraMsg}`)) return;
+    const okDelPart = await confirm({
+      title: 'Eliminar repuesto / gasto',
+      message: `¿Eliminar "${part.name}" de esta orden?${extraMsg}`,
+      confirmLabel: 'Sí, eliminar',
+      variant: 'danger',
+    });
+    if (!okDelPart) return;
     try {
       await removePartMutation({ variables: { partId: Number(part.id) } });
       onRefresh?.();
       flashToast(`Pieza "${part.name}" eliminada.`);
     } catch (err: any) {
-      alert(err.message || 'No se pudo eliminar el repuesto.');
+      notify(err.message || 'No se pudo eliminar el repuesto.', 'error');
     }
   };
 
@@ -364,7 +384,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       onRefresh?.();
       flashToast('Recibo PDF generado.');
     } catch (err: any) {
-      alert(err.message || 'No se pudo generar el Recibo PDF.');
+      notify(err.message || 'No se pudo generar el Recibo PDF.', 'error');
     }
   };
 
@@ -386,23 +406,25 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
 
   const handleDeliver = async (isFixed: boolean) => {
     if (isFixed && pendingBalance > 0 && paymentChannel === null) {
-      alert('Selecciona el método de cobro (Efectivo, QR o Ambos) antes de confirmar la entrega.');
+      notify('Selecciona el método de cobro (Efectivo, QR o Ambos) antes de confirmar la entrega.', 'warning');
       return;
     }
     const finalAmount = Number(finalCash || 0) + Number(finalQr || 0);
     if ((finalAmount > 0 || computedChange > 0) && !isCajaOpen) {
-      alert('Operación bloqueada: La caja diaria se encuentra CERRADA. Abre la caja antes de cobrar o dar cambio.');
+      notify('Operación bloqueada: La caja diaria se encuentra CERRADA. Abre la caja antes de cobrar o dar cambio.', 'error');
       return;
     }
     if (isFixed && !hasChange && finalAmount > pendingBalance + 0.01) {
-      alert(
-        `El monto recibido (${formatMoney(finalAmount)}) es mayor al saldo pendiente (${formatMoney(pendingBalance)}).\n\nActiva el switch "Dar Cambio / Vuelto" para elegir si entregarás ${formatMoney(finalAmount - pendingBalance)} en Efectivo o por QR.`
+      notify(
+        `El monto recibido (${formatMoney(finalAmount)}) es mayor al saldo pendiente (${formatMoney(pendingBalance)}). Activa "Dar Cambio / Vuelto" para entregar ${formatMoney(finalAmount - pendingBalance)} en Efectivo o QR.`,
+        'warning'
       );
       return;
     }
     if (isFixed && hasChange && finalAmount < pendingBalance - 0.01) {
-      alert(
-        `Con la opción de cambio activa, el monto entregado (${formatMoney(finalAmount)}) no cubre el saldo pendiente (${formatMoney(pendingBalance)}).`
+      notify(
+        `Con cambio activo, el monto entregado (${formatMoney(finalAmount)}) no cubre el saldo pendiente (${formatMoney(pendingBalance)}).`,
+        'warning'
       );
       return;
     }
@@ -424,13 +446,13 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       onStatusChanged?.('ENTREGADO_REPARADO', `#${order.ticketNumber} entregado y liquidado.`);
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Error al registrar la entrega.');
+      notify(err.message || 'Error al registrar la entrega.', 'error');
     }
   };
 
   const handleRefund = async () => {
     if (Number(refundCash || 0) > 0 && !isCajaOpen) {
-      alert('Operación bloqueada: La caja diaria está CERRADA. Abre la caja antes de devolver señas.');
+      notify('Operación bloqueada: La caja diaria está CERRADA. Abre la caja antes de devolver señas.', 'error');
       return;
     }
     try {
@@ -446,7 +468,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       onStatusChanged?.('ENTREGADO_SIN_REPARAR', `#${order.ticketNumber} devuelto al cliente.`);
       onClose();
     } catch (err: any) {
-      alert(err.message || 'Error al procesar la devolución.');
+      notify(err.message || 'Error al procesar la devolución.', 'error');
     }
   };
 
@@ -480,7 +502,7 @@ export const RepairDetailModal: React.FC<RepairDetailModalProps> = ({
       );
       onClose();
     } catch (err: any) {
-      alert(err.message || 'No se pudo declarar abandono.');
+      notify(err.message || 'No se pudo declarar abandono.', 'error');
     }
   };
 

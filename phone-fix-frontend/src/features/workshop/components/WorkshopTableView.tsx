@@ -36,7 +36,7 @@ export const WorkshopTableView: React.FC<WorkshopTableViewProps> = ({
             <th className="py-3 px-4">Falla / Trabajo</th>
             <th className="py-3 px-4 text-right whitespace-nowrap">Presupuesto</th>
             <th className="py-3 px-4 text-right whitespace-nowrap">Saldo</th>
-            <th className="py-3 px-4 whitespace-nowrap">Promesa</th>
+            <th className="py-3 px-4 whitespace-nowrap">Entrega Est.</th>
             <th className="py-3 px-4 text-center whitespace-nowrap">Días</th>
             <th className="py-3 px-4 whitespace-nowrap">Estado</th>
           </tr>
