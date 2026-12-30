@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { useQuery, useMutation } from '@apollo/client/react';
 import {
@@ -6,7 +6,9 @@ import {
   AlertTriangle,
   RefreshCw,
   FileText,
-  ShieldCheck
+  ShieldCheck,
+  Clock,
+  X
 } from 'lucide-react';
 import {
   GET_SIGNATURE_REQUEST_BY_TOKEN,
@@ -25,6 +27,37 @@ export const RemoteSignaturePage: React.FC = () => {
   const { token } = useParams<{ token: string }>();
   const [signedResult, setSignedResult] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [countdown, setCountdown] = useState<number>(10);
+  const [countdownPaused, setCountdownPaused] = useState<boolean>(false);
+  const [closeAttempted, setCloseAttempted] = useState<boolean>(false);
+
+  const attemptCloseTab = useCallback(() => {
+    setCloseAttempted(true);
+    try {
+      window.close();
+    } catch {
+      // ignorar
+    }
+    try {
+      window.open('', '_self');
+      window.close();
+    } catch {
+      // ignorar
+    }
+  }, []);
+
+  // Cuenta regresiva de 10 segundos tras confirmar firma para dar tiempo a ver/descargar el recibo
+  useEffect(() => {
+    if (!signedResult?.isSigned || countdownPaused || closeAttempted) return;
+    if (countdown <= 0) {
+      attemptCloseTab();
+      return;
+    }
+    const timer = setTimeout(() => {
+      setCountdown((prev) => prev - 1);
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [signedResult?.isSigned, countdown, countdownPaused, closeAttempted, attemptCloseTab]);
 
   const { data, loading, error } = useQuery<any>(GET_SIGNATURE_REQUEST_BY_TOKEN, {
     variables: { token: token || '' },
@@ -97,19 +130,65 @@ export const RemoteSignaturePage: React.FC = () => {
             <div className="space-y-1">
               <h2 className="text-lg font-extrabold text-white">¡Firma Registrada con Éxito!</h2>
               <p className="text-xs text-[#94A3B8]">
-                Tu firma quedó incrustada en el Recibo de la Orden <strong className="text-[#00E5FF]">#{req.ticketNumber}</strong>. Ya puedes cerrar esta ventana.
+                Tu firma quedó incrustada en el Recibo de la Orden <strong className="text-[#00E5FF]">#{req.ticketNumber}</strong>.
               </p>
             </div>
+
             {req.invoicePdfUrl && (
               <a
                 href={normalizeMediaUrl(req.invoicePdfUrl)}
                 target="_blank"
                 rel="noreferrer"
+                onClick={() => setCountdownPaused(true)}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#00E5FF] text-[#080B11] font-extrabold text-xs shadow-lg"
               >
                 <FileText size={15} /> Ver / Descargar mi Recibo PDF
               </a>
             )}
+
+            <div className="pt-3 border-t border-[#1E293B] space-y-2">
+              {closeAttempted ? (
+                <p className="text-xs text-emerald-300 font-semibold">
+                  Sesión de firma finalizada. Ya puedes cerrar esta pestaña.
+                </p>
+              ) : countdownPaused ? (
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <span className="text-[11px] text-[#94A3B8]">Cierre automático pausado.</span>
+                  <button
+                    type="button"
+                    onClick={attemptCloseTab}
+                    className="px-3 py-1.5 rounded-lg bg-[#131926] border border-[#1E293B] text-slate-200 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <X size={12} /> Cerrar pestaña
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  <p className="text-[11px] text-[#94A3B8] flex items-center justify-center gap-1.5">
+                    <Clock size={12} className="text-[#00E5FF]" />
+                    <span>
+                      Cerrando esta pestaña automáticamente en <strong className="text-white font-mono">{countdown}s</strong>...
+                    </span>
+                  </p>
+                  <div className="flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCountdownPaused(true)}
+                      className="px-3 py-1 rounded-lg bg-[#131926] border border-[#1E293B] text-slate-300 hover:text-white font-bold text-[11px] cursor-pointer"
+                    >
+                      Quedarme aquí
+                    </button>
+                    <button
+                      type="button"
+                      onClick={attemptCloseTab}
+                      className="px-3 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold text-[11px] cursor-pointer"
+                    >
+                      Cerrar ahora
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         ) : (
           <div className="space-y-4">
