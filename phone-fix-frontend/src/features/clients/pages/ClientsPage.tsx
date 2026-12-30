@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { 
   Search, 
@@ -8,15 +8,23 @@ import {
   RefreshCw,
   Phone,
   Edit3,
-  Eye
+  Eye,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
-import { GET_CLIENTS, CREATE_CLIENT, UPDATE_CLIENT } from '../../../api/graphql';
+import { GET_CLIENTS_PAGINATED, CREATE_CLIENT, UPDATE_CLIENT } from '../../../api/graphql';
 import { Modal } from '../../../components/common/Modal';
 import { WhatsAppActionButton } from '../../../components/common/WhatsAppActionButton';
 import { ClientHistoryModal } from '../components/ClientHistoryModal';
 
+type ClientSegment = 'ALL' | 'RECURRENT' | 'VIP' | 'RECENT';
+
 export const ClientsPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [segment, setSegment] = useState<ClientSegment>('ALL');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingClientId, setEditingClientId] = useState<number | null>(null);
   const [historyClient, setHistoryClient] = useState<any | null>(null);
@@ -59,8 +67,22 @@ export const ClientsPage: React.FC = () => {
     setIsModalOpen(true);
   };
 
-  const { data, loading, refetch } = useQuery<any>(GET_CLIENTS, {
-    variables: { search: searchTerm.trim() || null },
+  // Debounce 250ms y retorno automático a página 1 al cambiar búsqueda
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedSearch(searchTerm.trim());
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [searchTerm]);
+
+  const { data, loading, refetch } = useQuery<any>(GET_CLIENTS_PAGINATED, {
+    variables: {
+      search: debouncedSearch || null,
+      segment,
+      page,
+      pageSize,
+    },
     fetchPolicy: 'network-only'
   });
 
@@ -87,7 +109,30 @@ export const ClientsPage: React.FC = () => {
   });
 
   const saving = creating || updating;
-  const clients = data?.clients || [];
+  const pageData = data?.clientsPaginated;
+  const clients = pageData?.items || [];
+  const totalCount: number = pageData?.totalCount || 0;
+  const totalPages: number = pageData?.totalPages || 1;
+  const currentPage: number = pageData?.page || page;
+  const startIdx = totalCount === 0 ? 0 : (currentPage - 1) * pageSize + 1;
+  const endIdx = Math.min(totalCount, currentPage * pageSize);
+
+  const segmentTabs: Array<{ key: ClientSegment; label: string; count: number }> = [
+    { key: 'ALL', label: 'Todos', count: pageData?.countsAll ?? 0 },
+    { key: 'RECURRENT', label: 'Recurrentes (2+)', count: pageData?.countsRecurrent ?? 0 },
+    { key: 'VIP', label: 'VIP ⭐', count: pageData?.countsVip ?? 0 },
+    { key: 'RECENT', label: 'Nuevos (30d)', count: pageData?.countsRecent ?? 0 },
+  ];
+
+  const handleSegmentChange = (next: ClientSegment) => {
+    setSegment(next);
+    setPage(1);
+  };
+
+  const handlePageSizeChange = (nextSize: number) => {
+    setPageSize(nextSize);
+    setPage(1);
+  };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -137,16 +182,43 @@ export const ClientsPage: React.FC = () => {
         </button>
       </div>
 
-      {/* Buscador */}
-      <div className="relative max-w-md">
-        <Search size={16} className="absolute left-3.5 top-3.5 text-[#64748B]" />
-        <input
-          type="text"
-          value={searchTerm}
-          onChange={e => setSearchTerm(e.target.value)}
-          placeholder="Buscar por nombre, celular o CI..."
-          className="w-full pl-10 pr-4 py-2.5 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white text-xs placeholder-[#64748B] outline-none focus:border-[#00E5FF]"
-        />
+      {/* Secciones + Buscador */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="inline-flex max-w-full overflow-x-auto no-scrollbar bg-[#0D121F] border border-[#1E293B] rounded-xl p-1 gap-1 whitespace-nowrap">
+          {segmentTabs.map((tab) => {
+            const active = segment === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                onClick={() => handleSegmentChange(tab.key)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                  active
+                    ? 'bg-[#00E5FF]/15 text-[#00E5FF] border border-[#00E5FF]/35'
+                    : 'text-[#94A3B8] hover:text-white border border-transparent'
+                }`}
+              >
+                <span>{tab.label}</span>
+                <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                  active ? 'bg-[#00E5FF]/20 text-[#00E5FF]' : 'bg-[#131926] text-[#64748B]'
+                }`}>
+                  {tab.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="relative w-full md:w-80">
+          <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#64748B]" />
+          <input
+            type="text"
+            value={searchTerm}
+            onChange={e => setSearchTerm(e.target.value)}
+            placeholder="Buscar por nombre, celular o CI..."
+            className="w-full pl-10 pr-4 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-white text-xs placeholder-[#64748B] outline-none focus:border-[#00E5FF]"
+          />
+        </div>
       </div>
 
       {/* Grid de Clientes */}
@@ -263,6 +335,50 @@ export const ClientsPage: React.FC = () => {
           </div>
         ))}
       </div>
+
+      {/* Barra de Paginación por Secciones */}
+      {totalCount > 0 && (
+        <div className="p-3.5 rounded-2xl bg-[#0D121F] border border-[#1E293B] flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+          <div className="flex items-center gap-3 flex-wrap justify-center sm:justify-start">
+            <span className="text-[#94A3B8]">
+              Mostrando <strong className="text-white font-mono">{startIdx}–{endIdx}</strong> de{' '}
+              <strong className="text-[#00E5FF] font-mono">{totalCount}</strong> cliente{totalCount === 1 ? '' : 's'}
+            </span>
+            <select
+              value={pageSize}
+              onChange={(e) => handlePageSizeChange(Number(e.target.value))}
+              className="px-2.5 py-1 bg-[#131926] border border-[#1E293B] rounded-lg text-slate-200 text-[11px] font-bold outline-none focus:border-[#00E5FF] cursor-pointer"
+              title="Clientes por página"
+            >
+              <option value={12}>12 / pág</option>
+              <option value={24}>24 / pág</option>
+              <option value={48}>48 / pág</option>
+            </select>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={currentPage <= 1 || loading}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className="px-3 py-1.5 rounded-xl bg-[#131926] hover:bg-[#1E293B] border border-[#1E293B] text-slate-200 font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              <ChevronLeft size={14} /> Anterior
+            </button>
+            <span className="px-3 py-1.5 rounded-xl bg-[#080B11] border border-[#1E293B] font-mono text-[11px] text-slate-300">
+              Pág. <strong className="text-white">{currentPage}</strong> / {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={currentPage >= totalPages || loading}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className="px-3 py-1.5 rounded-xl bg-[#131926] hover:bg-[#1E293B] border border-[#1E293B] text-slate-200 font-bold text-xs flex items-center gap-1 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed transition"
+            >
+              Siguiente <ChevronRight size={14} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Modal Flotante: Historial de Trabajos del Cliente */}
       <ClientHistoryModal

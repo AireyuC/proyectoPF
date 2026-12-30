@@ -1,6 +1,9 @@
+import math
 import strawberry
 from typing import Optional, List
-from django.db.models import Q
+from datetime import timedelta
+from django.db.models import Q, Count
+from django.utils import timezone
 from .models import Client
 from core.auth_graphql import require_auth
 
@@ -21,7 +24,8 @@ class ClientType:
 
     @classmethod
     def from_model(cls, c: Client) -> "ClientType":
-        rep_count = c.repairs.count() if hasattr(c, 'repairs') else 0
+        annotated = getattr(c, 'annotated_repairs_count', None)
+        rep_count = int(annotated) if annotated is not None else (c.repairs.count() if hasattr(c, 'repairs') else 0)
         return cls(
             id=c.id,
             full_name=c.full_name,
@@ -49,18 +53,92 @@ class ClientInput:
     notes: Optional[str] = None
 
 @strawberry.type
+class PaginatedClientsType:
+    items: List[ClientType]
+    total_count: int
+    page: int
+    page_size: int
+    total_pages: int
+    counts_all: int
+    counts_recurrent: int
+    counts_vip: int
+    counts_recent: int
+
+
+def _apply_client_search(qs, search: Optional[str]):
+    if search and search.strip():
+        tokens = [t.strip() for t in search.strip().split() if t.strip()]
+        for tok in tokens:
+            qs = qs.filter(
+                Q(full_name__icontains=tok) |
+                Q(phone_primary__icontains=tok) |
+                Q(phone_reference__icontains=tok) |
+                Q(ci__icontains=tok)
+            )
+    return qs
+
+
+@strawberry.type
 class ClientQuery:
     @strawberry.field
     def clients(self, info: strawberry.Info, search: Optional[str] = None) -> List[ClientType]:
         require_auth(info)
-        qs = Client.objects.prefetch_related('repairs').all().order_by("-created_at")
-        if search:
-            qs = qs.filter(
-                Q(full_name__icontains=search) | 
-                Q(phone_primary__icontains=search) |
-                Q(ci__icontains=search)
-            )
+        qs = Client.objects.annotate(annotated_repairs_count=Count('repairs')).order_by("-created_at")
+        qs = _apply_client_search(qs, search)
         return [ClientType.from_model(c) for c in qs]
+
+    @strawberry.field
+    def clients_paginated(
+        self,
+        info: strawberry.Info,
+        search: Optional[str] = None,
+        segment: Optional[str] = "ALL",
+        page: int = 1,
+        page_size: int = 12,
+    ) -> PaginatedClientsType:
+        """Directorio paginado por secciones (ALL, RECURRENT, VIP, RECENT) con búsqueda multi-palabra."""
+        require_auth(info)
+        safe_page_size = max(6, min(int(page_size or 12), 100))
+        safe_page = max(1, int(page or 1))
+        recent_cutoff = timezone.now() - timedelta(days=30)
+
+        base_qs = Client.objects.annotate(annotated_repairs_count=Count('repairs')).order_by("-created_at")
+        base_qs = _apply_client_search(base_qs, search)
+
+        counts_all = base_qs.count()
+        counts_recurrent = base_qs.filter(annotated_repairs_count__gte=2).count()
+        counts_vip = base_qs.filter(is_vip=True).count()
+        counts_recent = base_qs.filter(created_at__gte=recent_cutoff).count()
+
+        norm_seg = (segment or "ALL").strip().upper()
+        if norm_seg == "RECURRENT":
+            filtered_qs = base_qs.filter(annotated_repairs_count__gte=2)
+        elif norm_seg == "VIP":
+            filtered_qs = base_qs.filter(is_vip=True)
+        elif norm_seg == "RECENT":
+            filtered_qs = base_qs.filter(created_at__gte=recent_cutoff)
+        else:
+            filtered_qs = base_qs
+
+        total_count = filtered_qs.count()
+        total_pages = max(1, math.ceil(total_count / safe_page_size))
+        if safe_page > total_pages:
+            safe_page = total_pages
+
+        offset = (safe_page - 1) * safe_page_size
+        page_items = list(filtered_qs[offset: offset + safe_page_size])
+
+        return PaginatedClientsType(
+            items=[ClientType.from_model(c) for c in page_items],
+            total_count=total_count,
+            page=safe_page,
+            page_size=safe_page_size,
+            total_pages=total_pages,
+            counts_all=counts_all,
+            counts_recurrent=counts_recurrent,
+            counts_vip=counts_vip,
+            counts_recent=counts_recent,
+        )
 
     @strawberry.field
     def client(self, info: strawberry.Info, id: int) -> Optional[ClientType]:

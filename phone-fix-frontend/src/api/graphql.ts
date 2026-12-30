@@ -49,6 +49,35 @@ export const GET_CLIENTS = gql`
   }
 `;
 
+export const GET_CLIENTS_PAGINATED = gql`
+  query GetClientsPaginated($search: String, $segment: String, $page: Int, $pageSize: Int) {
+    clientsPaginated(search: $search, segment: $segment, page: $page, pageSize: $pageSize) {
+      totalCount
+      page
+      pageSize
+      totalPages
+      countsAll
+      countsRecurrent
+      countsVip
+      countsRecent
+      items {
+        id
+        fullName
+        ci
+        phonePrimary
+        phoneReference
+        address
+        email
+        isVip
+        notes
+        createdAt
+        repairsCount
+        isRecurrent
+      }
+    }
+  }
+`;
+
 export const CREATE_CLIENT = gql`
   mutation CreateClient($input: ClientInput!) {
     createClient(input: $input) {
