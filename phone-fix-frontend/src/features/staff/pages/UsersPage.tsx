@@ -22,6 +22,7 @@ import {
 } from '../../../api/graphql';
 import { Modal } from '../../../components/common/Modal';
 import { OfficialSignatureCard } from '../../signatures/components/OfficialSignatureCard';
+import { DatabaseBackupCard } from '../components/DatabaseBackupCard';
 
 export const UsersPage: React.FC = () => {
   const [activeTab, setActiveTab] = useState<'USERS' | 'ROLES'>('USERS');
@@ -217,6 +218,9 @@ export const UsersPage: React.FC = () => {
 
       {/* Firma Oficial Única del Taller (Recibos PDF) y Acceso a Pantalla Mostrador */}
       <OfficialSignatureCard />
+
+      {/* Respaldo Manual de Base de Datos (Solo Admin) */}
+      <DatabaseBackupCard />
 
       {/* Selector de Pestañas */}
       <div className="flex gap-4 border-b border-[#1E293B] text-xs font-bold">

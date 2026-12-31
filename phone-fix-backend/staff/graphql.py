@@ -1,8 +1,22 @@
+import io
+import gzip
+import base64
 import strawberry
 from typing import Optional, List
 from django.db import transaction
+from django.utils import timezone
+from django.core.management import call_command
 from .models import User, Role, Permission, RolePermission
 from core.auth_graphql import get_user_from_jwt, require_perm
+
+
+@strawberry.type
+class DatabaseBackupType:
+    filename: str
+    content_base64: str
+    size_bytes: int
+    cash_session_open: bool
+    generated_at: str
 
 @strawberry.type
 class PermissionType:
@@ -179,3 +193,44 @@ class StaffMutation:
                 RolePermission.objects.create(role=role, permission=p)
 
         return RoleType.from_model(role)
+
+    @strawberry.mutation
+    def export_database_backup(self, info: strawberry.Info) -> DatabaseBackupType:
+        """
+        Genera un respaldo lógico completo de la base de datos en formato JSON comprimido (.json.gz)
+        y lo devuelve en Base64 para descarga directa desde el panel Admin.
+        Seguro de ejecutar incluso con la caja abierta (solo lectura).
+        """
+        user = get_user_from_jwt(info)
+        if not user or not user.is_admin():
+            raise PermissionError("Solo el Administrador puede descargar respaldos de la base de datos.")
+
+        from sales.models import CashSession
+
+        cash_open = CashSession.get_active_session() is not None
+        now = timezone.localtime(timezone.now())
+        timestamp_str = now.strftime("%Y-%m-%d_%H%M")
+        filename = f"phonefix_backup_{timestamp_str}.json.gz"
+
+        buf = io.StringIO()
+        call_command(
+            "dumpdata",
+            exclude=[
+                "contenttypes",
+                "auth.permission",
+                "sessions",
+                "admin.logentry",
+            ],
+            stdout=buf,
+        )
+        raw_bytes = buf.getvalue().encode("utf-8")
+        gz_bytes = gzip.compress(raw_bytes, compresslevel=9)
+        encoded = base64.b64encode(gz_bytes).decode("ascii")
+
+        return DatabaseBackupType(
+            filename=filename,
+            content_base64=encoded,
+            size_bytes=len(gz_bytes),
+            cash_session_open=cash_open,
+            generated_at=now.isoformat(),
+        )

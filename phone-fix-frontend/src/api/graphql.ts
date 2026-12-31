@@ -1632,5 +1632,21 @@ export const GET_WORKSHOP_REPORTS = gql`
   }
 `;
 
+// ==========================================
+// RESPALDO MANUAL DE BASE DE DATOS (ADMIN)
+// ==========================================
+export const EXPORT_DATABASE_BACKUP = gql`
+  mutation ExportDatabaseBackup {
+    exportDatabaseBackup {
+      filename
+      contentBase64
+      sizeBytes
+      cashSessionOpen
+      generatedAt
+    }
+  }
+`;
+
+
 
 
