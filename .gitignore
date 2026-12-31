@@ -63,9 +63,11 @@ pnpm-debug.log*
 .eslintcache
 .stylelintcache
 
-# --- Docker & Volúmenes de Datos ---
+# --- Docker, Backups & Volúmenes de Datos ---
 postgres_data/
 minio_data/
+backups/
+*.sql
 *.log
 
 # --- IDEs, Editores y Sistema Operativo ---
