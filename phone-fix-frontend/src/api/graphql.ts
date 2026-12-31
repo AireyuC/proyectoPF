@@ -115,14 +115,91 @@ export const UPDATE_CLIENT = gql`
 `;
 
 // ==========================================
-// INVENTARIO / PRODUCTOS
+// INVENTARIO / PRODUCTOS / CATEGORÍAS
 // ==========================================
+export const GET_INVENTORY_CATEGORIES = gql`
+  query GetInventoryCategories {
+    inventoryCategories {
+      id
+      code
+      name
+      isSystem
+      productsCount
+      subcategories {
+        id
+        categoryId
+        name
+        productsCount
+      }
+    }
+  }
+`;
+
+export const CREATE_INVENTORY_CATEGORY = gql`
+  mutation CreateInventoryCategory($name: String!) {
+    createInventoryCategory(name: $name) {
+      id
+      code
+      name
+      isSystem
+      productsCount
+    }
+  }
+`;
+
+export const UPDATE_INVENTORY_CATEGORY = gql`
+  mutation UpdateInventoryCategory($id: Int!, $name: String!) {
+    updateInventoryCategory(id: $id, name: $name) {
+      id
+      code
+      name
+    }
+  }
+`;
+
+export const DELETE_INVENTORY_CATEGORY = gql`
+  mutation DeleteInventoryCategory($id: Int!) {
+    deleteInventoryCategory(id: $id)
+  }
+`;
+
+export const CREATE_INVENTORY_SUBCATEGORY = gql`
+  mutation CreateInventorySubcategory($categoryId: Int!, $name: String!) {
+    createInventorySubcategory(categoryId: $categoryId, name: $name) {
+      id
+      categoryId
+      name
+      productsCount
+    }
+  }
+`;
+
+export const UPDATE_INVENTORY_SUBCATEGORY = gql`
+  mutation UpdateInventorySubcategory($id: Int!, $name: String!) {
+    updateInventorySubcategory(id: $id, name: $name) {
+      id
+      categoryId
+      name
+    }
+  }
+`;
+
+export const DELETE_INVENTORY_SUBCATEGORY = gql`
+  mutation DeleteInventorySubcategory($id: Int!) {
+    deleteInventorySubcategory(id: $id)
+  }
+`;
+
 export const GET_PRODUCTS = gql`
-  query GetProducts($search: String, $category: String, $lowStockOnly: Boolean) {
-    products(search: $search, category: $category, lowStockOnly: $lowStockOnly) {
+  query GetProducts($search: String, $category: String, $subcategoryId: Int, $lowStockOnly: Boolean) {
+    products(search: $search, category: $category, subcategoryId: $subcategoryId, lowStockOnly: $lowStockOnly) {
       id
       name
       category
+      categoryId
+      categoryName
+      subcategoryId
+      subcategoryName
       costPrice
       salePrice
       isStockManaged
@@ -140,6 +217,10 @@ export const CREATE_PRODUCT = gql`
       id
       name
       category
+      categoryId
+      categoryName
+      subcategoryId
+      subcategoryName
       salePrice
       costPrice
       isStockManaged
@@ -156,6 +237,10 @@ export const UPDATE_PRODUCT = gql`
       id
       name
       category
+      categoryId
+      categoryName
+      subcategoryId
+      subcategoryName
       salePrice
       costPrice
       isStockManaged

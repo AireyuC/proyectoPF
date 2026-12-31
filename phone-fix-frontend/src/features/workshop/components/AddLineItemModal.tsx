@@ -120,7 +120,15 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
     const q = inventorySearch.trim().toLowerCase();
     return all.filter(p => {
       if (inventoryCat && p.category !== inventoryCat) return false;
-      if (q && !p.name.toLowerCase().includes(q) && !(p.location || '').toLowerCase().includes(q)) return false;
+      if (
+        q &&
+        !p.name.toLowerCase().includes(q) &&
+        !(p.location || '').toLowerCase().includes(q) &&
+        !(p.categoryName || '').toLowerCase().includes(q) &&
+        !(p.subcategoryName || '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
   }, [productsData, inventorySearch, inventoryCat]);
@@ -390,7 +398,9 @@ export const AddLineItemModal: React.FC<AddLineItemModalProps> = ({
                             <div className="min-w-0">
                               <div className="font-bold truncate">{p.name}</div>
                               <div className="text-[10px] text-slate-400">
-                                {p.category} {p.isStockManaged ? `• Stock: ${p.stock}` : '• Sin límite'}
+                                {p.categoryName || p.category}
+                                {p.subcategoryName ? ` › ${p.subcategoryName}` : ''}
+                                {p.isStockManaged ? ` • Stock: ${p.stock}` : ' • Sin límite'}
                                 {p.location ? ` • ${p.location}` : ''}
                               </div>
                             </div>

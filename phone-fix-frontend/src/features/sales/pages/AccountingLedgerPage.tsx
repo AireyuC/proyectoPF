@@ -319,6 +319,7 @@ export const AccountingLedgerPage: React.FC = () => {
           e.entryType === 'CAMBIO_CLIENTE' ? 'Cambio / Vuelto al Cliente' :
           e.entryType === 'COMPRA_REPUESTO_CASETA' ? 'Compra Repuesto Caseta Externa' :
           e.entryType === 'DEVOLUCION_SEÑA' ? 'Devolución de Seña' :
+          e.entryType === 'DEVOLUCION_GARANTIA' ? 'Reembolso por Garantía' :
           e.entryType === 'GASTO_OPERATIVO_CAJA' ? 'Gasto del Día / Caja Chica' :
           e.entryType === 'TRASPASO_INTERNO' ? 'Traspaso Interno QR <-> Efectivo' : e.entryType;
 
@@ -387,6 +388,12 @@ export const AccountingLedgerPage: React.FC = () => {
         return (
           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30 flex items-center gap-1 w-fit">
             <ArrowUpRight size={10} /> Devolución Seña
+          </span>
+        );
+      case 'DEVOLUCION_GARANTIA':
+        return (
+          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40 flex items-center gap-1 w-fit">
+            <ArrowUpRight size={10} /> Reembolso Garantía
           </span>
         );
       case 'GASTO_OPERATIVO_CAJA':
@@ -566,6 +573,7 @@ export const AccountingLedgerPage: React.FC = () => {
               <option value="CAMBIO_CLIENTE">Cambios Dados al Cliente (QR/Ef)</option>
               <option value="COMPRA_REPUESTO_CASETA">Compras a Casetas</option>
               <option value="DEVOLUCION_SEÑA">Devoluciones de Señas</option>
+              <option value="DEVOLUCION_GARANTIA">Reembolsos por Garantía</option>
               <option value="GASTO_OPERATIVO_CAJA">Gastos del Día / Caja Chica</option>
               <option value="TRASPASO_INTERNO">Traspasos Internos (QR ↔ Efectivo)</option>
             </select>

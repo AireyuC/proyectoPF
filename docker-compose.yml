@@ -31,8 +31,7 @@ services:
     build: ./phone-fix-backend
     container_name: phonefix_backend
     command: >
-      sh -c "python manage.py makemigrations &&
-             python manage.py migrate &&
+      sh -c "python manage.py migrate &&
              python manage.py runserver 0.0.0.0:8000"
     volumes:
       - ./phone-fix-backend:/app

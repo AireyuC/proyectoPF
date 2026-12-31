@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useQuery, useMutation } from '@apollo/client/react';
 import { 
   Search, 
@@ -7,18 +7,31 @@ import {
   DollarSign, 
   Archive,
   ArrowUpDown,
-  Edit3
+  Edit3,
+  Tag
 } from 'lucide-react';
-import { GET_PRODUCTS, CREATE_PRODUCT, UPDATE_PRODUCT, ADJUST_STOCK } from '../../../api/graphql';
+import {
+  GET_PRODUCTS,
+  GET_INVENTORY_CATEGORIES,
+  CREATE_PRODUCT,
+  UPDATE_PRODUCT,
+  ADJUST_STOCK
+} from '../../../api/graphql';
 import { formatMoney } from '../../../utils/format';
 import { Modal } from '../../../components/common/Modal';
 import { Can } from '../../../components/auth/Can';
+import {
+  CategoryManagerModal,
+  type InventoryCategoryItem
+} from '../components/CategoryManagerModal';
 
 export const InventoryPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [subcategoryFilter, setSubcategoryFilter] = useState<number | null>(null);
   const [lowStockFilter, setLowStockFilter] = useState(false);
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState<number | null>(null);
   
   // Modal de Ajuste de Stock
@@ -28,6 +41,7 @@ export const InventoryPage: React.FC = () => {
   // Formulario Nuevo Producto
   const [prodName, setProdName] = useState('');
   const [prodCategory, setProdCategory] = useState('ACCESORIO');
+  const [prodSubcategoryId, setProdSubcategoryId] = useState<number | ''>('');
   const [prodCost, setProdCost] = useState<number | ''>('');
   const [prodPrice, setProdPrice] = useState<number | ''>('');
   const [prodStock, setProdStock] = useState<number | ''>('');
@@ -37,10 +51,26 @@ export const InventoryPage: React.FC = () => {
   const [errorMsg, setErrorMsg] = useState('');
 
   // GraphQL
+  const { data: catData, refetch: refetchCategories } = useQuery<any>(GET_INVENTORY_CATEGORIES, {
+    fetchPolicy: 'cache-and-network',
+  });
+  const categories: InventoryCategoryItem[] = catData?.inventoryCategories || [];
+
+  const activeFilterCategoryObj = useMemo(
+    () => categories.find((c) => c.code === categoryFilter) || null,
+    [categories, categoryFilter]
+  );
+
+  const formCategoryObj = useMemo(
+    () => categories.find((c) => c.code === prodCategory) || null,
+    [categories, prodCategory]
+  );
+
   const { data, refetch } = useQuery<any>(GET_PRODUCTS, {
     variables: {
       search: searchTerm.trim() || null,
       category: categoryFilter === 'ALL' ? null : categoryFilter,
+      subcategoryId: subcategoryFilter,
       lowStockOnly: lowStockFilter
     },
     fetchPolicy: 'network-only'
@@ -49,10 +79,11 @@ export const InventoryPage: React.FC = () => {
   const resetProductForm = () => {
     setEditingProductId(null);
     setProdName('');
-    setProdCategory('ACCESORIO');
-    setProdCost(0);
-    setProdPrice(0);
-    setProdStock(0);
+    setProdCategory(categories[0]?.code || 'ACCESORIO');
+    setProdSubcategoryId('');
+    setProdCost('');
+    setProdPrice('');
+    setProdStock('');
     setProdMinStock(2);
     setProdManaged(false);
     setProdLocation('');
@@ -68,6 +99,7 @@ export const InventoryPage: React.FC = () => {
     setEditingProductId(Number(p.id));
     setProdName(p.name || '');
     setProdCategory(p.category || 'ACCESORIO');
+    setProdSubcategoryId(p.subcategoryId ? Number(p.subcategoryId) : '');
     setProdCost(Number(p.costPrice || 0));
     setProdPrice(Number(p.salePrice || 0));
     setProdStock(Number(p.stock || 0));
@@ -120,6 +152,8 @@ export const InventoryPage: React.FC = () => {
     const input = {
       name: prodName.trim(),
       category: prodCategory,
+      categoryId: formCategoryObj?.id || null,
+      subcategoryId: prodSubcategoryId === '' ? null : Number(prodSubcategoryId),
       costPrice: Number(prodCost || 0),
       salePrice: Number(prodPrice || 0),
       isStockManaged: prodManaged,
@@ -166,13 +200,25 @@ export const InventoryPage: React.FC = () => {
           </p>
         </div>
 
-        <button
-          onClick={openCreateModal}
-          className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] font-extrabold rounded-xl text-xs transition-all cursor-pointer shadow-lg shadow-[#00E5FF]/20"
-        >
-          <Plus size={16} />
-          Nuevo Producto / Repuesto
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <Can permission="seguridad.usuarios.ver">
+            <button
+              type="button"
+              onClick={() => setIsCategoryModalOpen(true)}
+              className="flex items-center gap-2 px-3.5 py-2.5 bg-[#0D121F] hover:bg-[#131926] border border-[#1E293B] hover:border-[#00E5FF]/50 text-slate-200 hover:text-[#00E5FF] font-bold rounded-xl text-xs transition-all cursor-pointer"
+            >
+              <Tag size={15} className="text-[#00E5FF]" />
+              Categorías
+            </button>
+          </Can>
+          <button
+            onClick={openCreateModal}
+            className="flex items-center gap-2 px-4 py-2.5 bg-gradient-to-r from-[#00E5FF] to-[#00B4D8] hover:brightness-110 active:scale-[0.99] text-[#080B11] font-extrabold rounded-xl text-xs transition-all cursor-pointer shadow-lg shadow-[#00E5FF]/20"
+          >
+            <Plus size={16} />
+            Nuevo Producto / Repuesto
+          </button>
+        </div>
       </div>
 
       {/* KPI Cards */}
@@ -223,18 +269,37 @@ export const InventoryPage: React.FC = () => {
           />
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           <select
             value={categoryFilter}
-            onChange={e => setCategoryFilter(e.target.value)}
-            className="px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-xs text-white outline-none"
+            onChange={e => {
+              setCategoryFilter(e.target.value);
+              setSubcategoryFilter(null);
+            }}
+            className="flex-1 sm:flex-none px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-xs text-white outline-none focus:border-[#00E5FF]"
           >
             <option value="ALL">Todas las Categorías</option>
-            <option value="ACCESORIO">Accesorios</option>
-            <option value="REPUESTO">Repuestos</option>
-            <option value="SERVICIO">Servicios</option>
-            <option value="HERRAMIENTA">Herramientas</option>
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.code}>
+                {cat.name}
+              </option>
+            ))}
           </select>
+
+          {activeFilterCategoryObj && activeFilterCategoryObj.subcategories.length > 0 && (
+            <select
+              value={subcategoryFilter ?? ''}
+              onChange={e => setSubcategoryFilter(e.target.value === '' ? null : Number(e.target.value))}
+              className="flex-1 sm:flex-none px-3 py-2 bg-[#0D121F] border border-[#00E5FF]/40 rounded-xl text-xs text-[#00E5FF] font-semibold outline-none"
+            >
+              <option value="">Todas las subcategorías</option>
+              {activeFilterCategoryObj.subcategories.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.name}
+                </option>
+              ))}
+            </select>
+          )}
 
           <button
             onClick={() => setLowStockFilter(!lowStockFilter)}
@@ -262,7 +327,9 @@ export const InventoryPage: React.FC = () => {
                 <div className="min-w-0">
                   <h4 className="font-bold text-white leading-snug">{p.name}</h4>
                   <p className="text-[11px] text-[#94A3B8]">
-                    {p.category}{p.location ? ` · ${p.location}` : ''}
+                    {p.categoryName || p.category}
+                    {p.subcategoryName ? ` › ${p.subcategoryName}` : ''}
+                    {p.location ? ` · ${p.location}` : ''}
                   </p>
                 </div>
                 {p.isStockManaged ? (
@@ -334,7 +401,14 @@ export const InventoryPage: React.FC = () => {
               {products.map((p: any) => (
                 <tr key={p.id} className="hover:bg-[#131926]/50">
                   <td className="p-4 font-bold text-white">{p.name}</td>
-                  <td className="p-4 text-[#94A3B8]">{p.category}</td>
+                  <td className="p-4 text-[#94A3B8]">
+                    <span className="font-semibold text-slate-200">{p.categoryName || p.category}</span>
+                    {p.subcategoryName && (
+                      <span className="ml-1.5 px-2 py-0.5 rounded-md bg-[#00E5FF]/10 border border-[#00E5FF]/25 text-[#00E5FF] text-[10px] font-bold">
+                        {p.subcategoryName}
+                      </span>
+                    )}
+                  </td>
                   <td className="p-4 font-extrabold text-[#00E5FF]">{formatMoney(p.salePrice)}</td>
                   <Can permission="inventario.costos.ver">
                     <td className="p-4 text-[#94A3B8]">{formatMoney(p.costPrice)}</td>
@@ -424,26 +498,71 @@ export const InventoryPage: React.FC = () => {
               <label className="block text-[#94A3B8] font-semibold mb-1">Categoría</label>
               <select
                 value={prodCategory}
-                onChange={e => setProdCategory(e.target.value)}
+                onChange={e => {
+                  setProdCategory(e.target.value);
+                  setProdSubcategoryId('');
+                }}
                 className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF]"
               >
-                <option value="ACCESORIO">Accesorio</option>
-                <option value="REPUESTO">Repuesto</option>
-                <option value="SERVICIO">Servicio</option>
-                <option value="HERRAMIENTA">Herramienta</option>
-                <option value="OTRO">Otro / Equipo Activo</option>
+                {categories.length > 0 ? (
+                  categories.map((cat) => (
+                    <option key={cat.id} value={cat.code}>
+                      {cat.name}
+                    </option>
+                  ))
+                ) : (
+                  <>
+                    <option value="ACCESORIO">Accesorio</option>
+                    <option value="REPUESTO">Repuesto</option>
+                    <option value="SERVICIO">Servicio</option>
+                    <option value="HERRAMIENTA">Herramienta</option>
+                    <option value="OTRO">Otro</option>
+                  </>
+                )}
               </select>
             </div>
             <div>
-              <label className="block text-[#94A3B8] font-semibold mb-1">Ubicación (Estante)</label>
-              <input
-                type="text"
-                value={prodLocation}
-                onChange={e => setProdLocation(e.target.value)}
-                placeholder="Ej. Estante A-2"
-                className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none"
-              />
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-[#94A3B8] font-semibold">Subcategoría</label>
+                <Can permission="seguridad.usuarios.ver">
+                  <button
+                    type="button"
+                    onClick={() => setIsCategoryModalOpen(true)}
+                    className="text-[10px] font-bold text-[#00E5FF] hover:underline cursor-pointer"
+                  >
+                    + Gestionar
+                  </button>
+                </Can>
+              </div>
+              <select
+                value={prodSubcategoryId}
+                onChange={e => setProdSubcategoryId(e.target.value === '' ? '' : Number(e.target.value))}
+                disabled={!formCategoryObj || formCategoryObj.subcategories.length === 0}
+                className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none focus:border-[#00E5FF] disabled:opacity-50"
+              >
+                <option value="">
+                  {formCategoryObj && formCategoryObj.subcategories.length > 0
+                    ? 'Sin subcategoría (general)'
+                    : 'Sin subcategorías creadas'}
+                </option>
+                {(formCategoryObj?.subcategories || []).map((sub) => (
+                  <option key={sub.id} value={sub.id}>
+                    {sub.name}
+                  </option>
+                ))}
+              </select>
             </div>
+          </div>
+
+          <div>
+            <label className="block text-[#94A3B8] font-semibold mb-1">Ubicación (Estante)</label>
+            <input
+              type="text"
+              value={prodLocation}
+              onChange={e => setProdLocation(e.target.value)}
+              placeholder="Ej. Estante A-2"
+              className="w-full px-3 py-2 bg-[#131926] border border-[#1E293B] rounded-xl text-white outline-none"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -546,6 +665,17 @@ export const InventoryPage: React.FC = () => {
           </form>
         </Modal>
       )}
+
+      {/* Gestor de Categorías y Subcategorías (Exclusivo Admin) */}
+      <CategoryManagerModal
+        isOpen={isCategoryModalOpen}
+        onClose={() => setIsCategoryModalOpen(false)}
+        categories={categories}
+        onChanged={() => {
+          refetchCategories();
+          refetch();
+        }}
+      />
 
     </div>
   );

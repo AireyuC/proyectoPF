@@ -50,7 +50,13 @@ export const QuickAccessoryModal: React.FC<QuickAccessoryModalProps> = ({
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
       if (category !== 'ALL' && p.category !== category) return false;
-      if (q && !p.name.toLowerCase().includes(q) && !(p.location || '').toLowerCase().includes(q)) {
+      if (
+        q &&
+        !p.name.toLowerCase().includes(q) &&
+        !(p.location || '').toLowerCase().includes(q) &&
+        !(p.categoryName || '').toLowerCase().includes(q) &&
+        !(p.subcategoryName || '').toLowerCase().includes(q)
+      ) {
         return false;
       }
       return true;

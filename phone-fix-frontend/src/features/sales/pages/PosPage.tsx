@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import {
   GET_PRODUCTS,
+  GET_INVENTORY_CATEGORIES,
   CREATE_SALE,
   GET_CURRENT_CASH_SESSION,
   GET_REPAIR_ORDERS,
@@ -59,6 +60,7 @@ export const PosPage: React.FC = () => {
   const [searchTerm, setSearchTerm] = useState('');
   const cartSectionRef = useRef<HTMLDivElement>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [selectedSubcategoryId, setSelectedSubcategoryId] = useState<number | null>(null);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [showCheckout, setShowCheckout] = useState(false);
   const [saleCompleted, setSaleCompleted] = useState<any | null>(null);
@@ -80,10 +82,20 @@ export const PosPage: React.FC = () => {
   const [checkoutError, setCheckoutError] = useState('');
 
   // GraphQL
+  const { data: catData } = useQuery<any>(GET_INVENTORY_CATEGORIES, {
+    fetchPolicy: 'cache-and-network',
+  });
+  const categories: any[] = catData?.inventoryCategories || [];
+  const activeCatObj = useMemo(
+    () => categories.find((c) => c.code === selectedCategory) || null,
+    [categories, selectedCategory]
+  );
+
   const { data: productsData, loading, refetch } = useQuery<any>(GET_PRODUCTS, {
     variables: { 
       search: searchTerm.trim() || null, 
-      category: selectedCategory === 'ALL' ? null : selectedCategory 
+      category: selectedCategory === 'ALL' ? null : selectedCategory,
+      subcategoryId: selectedSubcategoryId,
     }
   });
 
@@ -411,15 +423,43 @@ export const PosPage: React.FC = () => {
 
             <select
               value={selectedCategory}
-              onChange={e => setSelectedCategory(e.target.value)}
+              onChange={e => {
+                setSelectedCategory(e.target.value);
+                setSelectedSubcategoryId(null);
+              }}
               className="flex-1 sm:flex-none px-3 py-2 bg-[#0D121F] border border-[#1E293B] rounded-xl text-xs text-[#94A3B8] outline-none"
             >
               <option value="ALL">Todas las Categorías</option>
-              <option value="ACCESORIO">Accesorios</option>
-              <option value="REPUESTO">Repuestos</option>
-              <option value="SERVICIO">Servicios Express</option>
-              <option value="HERRAMIENTA">Herramientas</option>
+              {categories.length > 0 ? (
+                categories.map((cat: any) => (
+                  <option key={cat.id} value={cat.code}>
+                    {cat.name}
+                  </option>
+                ))
+              ) : (
+                <>
+                  <option value="ACCESORIO">Accesorios</option>
+                  <option value="REPUESTO">Repuestos</option>
+                  <option value="SERVICIO">Servicios Express</option>
+                  <option value="HERRAMIENTA">Herramientas</option>
+                </>
+              )}
             </select>
+
+            {activeCatObj && activeCatObj.subcategories?.length > 0 && (
+              <select
+                value={selectedSubcategoryId ?? ''}
+                onChange={e => setSelectedSubcategoryId(e.target.value === '' ? null : Number(e.target.value))}
+                className="flex-1 sm:flex-none px-3 py-2 bg-[#0D121F] border border-[#00E5FF]/40 rounded-xl text-xs text-[#00E5FF] font-semibold outline-none"
+              >
+                <option value="">Todas las subcategorías</option>
+                {activeCatObj.subcategories.map((sub: any) => (
+                  <option key={sub.id} value={sub.id}>
+                    {sub.name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
 
@@ -447,8 +487,11 @@ export const PosPage: React.FC = () => {
                 className="bg-[#0D121F] border border-[#1E293B] hover:border-[#00E5FF]/40 rounded-2xl p-4 flex flex-col justify-between cursor-pointer transition-all hover:glow-cyan-subtle group space-y-3"
               >
                 <div>
-                  <div className="flex items-center justify-between text-[10px] text-[#64748B] mb-1">
-                    <span>{prod.category}</span>
+                  <div className="flex items-center justify-between text-[10px] text-[#64748B] mb-1 gap-1">
+                    <span className="truncate">
+                      {prod.categoryName || prod.category}
+                      {prod.subcategoryName ? ` › ${prod.subcategoryName}` : ''}
+                    </span>
                     {prod.isStockManaged && (
                       <span className={`font-semibold ${prod.isLowStock ? 'text-red-400' : 'text-[#10B981]'}`}>
                         Stock: {prod.stock}

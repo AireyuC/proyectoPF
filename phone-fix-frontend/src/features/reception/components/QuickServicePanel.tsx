@@ -204,7 +204,14 @@ export const QuickServicePanel: React.FC<QuickServicePanelProps> = ({
     const q = inventorySearch.trim().toLowerCase();
     return all.filter((p) => {
       if (inventoryCat && p.category !== inventoryCat) return false;
-      if (q && !p.name.toLowerCase().includes(q)) return false;
+      if (
+        q &&
+        !p.name.toLowerCase().includes(q) &&
+        !(p.categoryName || '').toLowerCase().includes(q) &&
+        !(p.subcategoryName || '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
       return true;
     });
   }, [productsData, inventorySearch, inventoryCat]);
@@ -777,7 +784,9 @@ export const QuickServicePanel: React.FC<QuickServicePanelProps> = ({
                               <div className="min-w-0">
                                 <div className="font-bold truncate">{p.name}</div>
                                 <div className="text-[10px] text-slate-400">
-                                  {p.category} {p.isStockManaged ? `• Stock: ${p.stock}` : ''}
+                                  {p.categoryName || p.category}
+                                  {p.subcategoryName ? ` › ${p.subcategoryName}` : ''}
+                                  {p.isStockManaged ? ` • Stock: ${p.stock}` : ''}
                                 </div>
                               </div>
                               <span className="font-mono font-bold text-[#00E5FF] shrink-0">Bs. {Number(p.salePrice).toFixed(0)}</span>
